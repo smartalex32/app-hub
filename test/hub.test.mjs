@@ -272,7 +272,7 @@ test('names and adds up what is using the computer', async t => {
   const { system } = JSON.parse((await ask(HUB, '/api/apps')).text)
   assert.ok(system.memory.used > 1e8 && system.memory.share < 1.2 && system.cpu.share <= 1)
   const everything = await biggest('memory', new Map([[state('srv').child.pid, 'Srv']]), Infinity)
-  assert.ok(everything.some(x => x.name === 'Srv' && x.where === 'Opened from this hub'), 'apps of the hub are listed')
+  assert.ok(everything.some(x => x.name === 'Srv' && x.where === 'Opened from this hub' && x.count > 1), 'an app of the hub is listed with its helper')
   const memory = JSON.parse((await ask(HUB, '/api/usage/memory')).text)
   assert.ok(memory.length > 1 && memory[0].value >= memory.at(-1).value && memory.every(x => x.name))
   assert.ok(JSON.parse((await ask(HUB, '/api/usage/memory')).text).length <= 6)
