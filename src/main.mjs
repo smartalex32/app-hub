@@ -1,0 +1,206 @@
+#!/usr/bin/env node
+import { existsSync } from 'node:fs'
+import net from 'node:net'
+import { dirname, join, resolve } from 'node:path'
+import { createInterface } from 'node:readline/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { createConfig, editConfig, loadConfig, slug, FIRST_PORT } from './config.mjs'
+import { WINDOWS } from './platform.mjs'
+import { createHub, stopLeftovers } from './server.mjs'
+import { service } from './service.mjs'
+import { syncTailscale, tailnetName } from './tailscale.mjs'
+
+const MAIN = fileURLToPath(import.meta.url), ROOT = join(dirname(MAIN), '..')
+const CONFIG = join(ROOT, 'apps.json'), STATE = join(ROOT, '.state'), PIDS = join(STATE, 'pids.json')
+const HUB = WINDOWS ? '.\\hub.cmd' : './hub'
+
+const HELP = `App Hub
+
+  hub setup                                 set everything up, or apply an update. Safe to repeat
+      optional: --tailscale | --no-tailscale  --port NUMBER  --no-service
+  hub doctor                                check the setup and say how to fix it
+  hub list                                  apps, state and address
+  hub add --name NAME --page PATH           add an HTML file or a built folder
+  hub add --name NAME --dir PATH --run CMD  add an app with a server. CMD must use {port}, or the app must read PORT
+      optional: --note TEXT  --icon IMAGE  --always-on  --idle MINUTES
+  hub remove ID
+  hub log ID
+  hub start|stop|restart ID
+  hub tailscale on|off                      open the hub from your other devices, or stop that
+  hub install | uninstall                   run at login and restart after a crash, or stop that
+`
+
+const [command, ...rest] = process.argv.slice(2)
+const settings = () => { createConfig(CONFIG); return loadConfig(CONFIG) }
+const options = types => parseArgs({ args: rest, options: Object.fromEntries(Object.entries(types).map(([name, type]) => [name, { type }])) }).values
+
+const api = async (path, method = 'GET') => {
+  const reply = await fetch(`http://127.0.0.1:${settings().port}/api/apps${path}`, { method, headers: { 'x-app-hub': '1' } })
+    .catch(() => { throw new Error(`The hub is not running. Start it with: ${HUB} setup`) })
+  if (!reply.ok) throw new Error(await reply.text())
+  return reply
+}
+const needId = () => {
+  if (!settings().apps.some(app => app.id === rest[0])) throw new Error(`No app with the id "${rest[0] ?? ''}". See: ${HUB} list`)
+  return rest[0]
+}
+
+// Gives a function that turns a port into the address to open.
+async function addresses() {
+  const { port: main, tailscale } = settings()
+  const host = tailscale ? await tailnetName().catch(() => null) : null
+  return (port = main) => host ? `https://${host}${port === main ? '' : `:${port}`}/` : `http://localhost:${port}/`
+}
+
+// What is on the hub's port: 'hub', 'other' or null.
+async function whoAnswers(port) {
+  const taken = await new Promise(done => { const socket = net.connect({ host: '127.0.0.1', port, timeout: 1000 }); for (const [event, answer] of [['connect', true], ['error', false], ['timeout', false]]) socket.once(event, () => { socket.destroy(); done(answer) }) })
+  if (!taken) return null
+  try { return Array.isArray((await (await fetch(`http://127.0.0.1:${port}/api/apps`, { signal: AbortSignal.timeout(15_000) })).json()).apps) ? 'hub' : 'other' } catch { return 'other' }
+}
+
+async function install() {
+  const { port } = settings(), own = service(STATE), who = await whoAnswers(port)
+  if (who === 'other') throw new Error(`Another program uses port ${port}. Pick a different one with: ${HUB} setup --port 9500`)
+  if (who === 'hub' && !existsSync(own.file)) throw new Error(`An App Hub is already running on port ${port}, but not as this service. Stop it first, or use another port with: ${HUB} setup --port 9500`)
+  const advice = await own.install(MAIN)
+  // The old one may have ended without stopping its apps. The new one takes care of them.
+  for (const end = Date.now() + 30_000; Date.now() < end; await sleep(300)) if (await whoAnswers(port) === 'hub') {
+    console.log(`Installed. The hub starts at login and restarts after a crash. Log: ${own.log}`)
+    if (advice) console.log(advice)
+    return
+  }
+  throw new Error(`The hub was installed but does not answer on port ${port}. Look in its log: ${own.log}`)
+}
+
+async function tailscaleOn() {
+  const { port, apps } = settings()
+  await tailnetName()
+  const conflicts = await syncTailscale(port, apps.map(app => app.port))
+  editConfig(CONFIG, config => { config.tailscale = true })
+  for (const problem of conflicts.values()) console.log(`Problem: ${problem}`)
+}
+async function tailscaleOff() {
+  const { port } = settings()
+  editConfig(CONFIG, config => { config.tailscale = false })
+  await syncTailscale(port)
+}
+
+const commands = {
+  async serve() {
+    const { port } = settings()
+    const hub = await createHub({ configPath: CONFIG, statePath: PIDS, port, sync: ports => syncTailscale(port, ports) })
+      .catch(error => { throw error.code === 'EADDRINUSE' ? new Error(`Port ${port} is already in use.`) : error })
+    console.log(`${new Date().toISOString()} hub ready on http://localhost:${port}/`)
+    let closing = false
+    for (const name of ['SIGINT', 'SIGTERM']) process.on(name, async () => { if (!closing) { closing = true; await hub.close(); process.exit(0) } })
+  },
+
+  async setup() {
+    const v = options({ tailscale: 'boolean', 'no-tailscale': 'boolean', port: 'string', 'no-service': 'boolean' })
+    if (v.tailscale && v['no-tailscale']) throw new Error('Use only one of --tailscale and --no-tailscale')
+    const before = settings()
+    if (v.port && +v.port !== before.port) {
+      if (before.tailscale) await syncTailscale(before.port)
+      editConfig(CONFIG, config => { config.port = +v.port })
+    }
+    let share = v.tailscale || (before.tailscale && !v['no-tailscale'])
+    if (!share && !v['no-tailscale'] && process.stdin.isTTY && await tailnetName().catch(() => null)) {
+      const ask = createInterface({ input: process.stdin, output: process.stdout })
+      share = /^y/i.test(await ask.question('Open the hub from your phone and other devices with Tailscale too? [y/N] '))
+      ask.close()
+    }
+    if (!v['no-service']) await install()
+    if (share) try { await tailscaleOn() } catch (error) {
+      console.error(`\nThe hub works on this computer, but not on your other devices yet. ${error.message}\nThen run: ${HUB} tailscale on`)
+      process.exitCode = 1
+    } else if (before.tailscale) await tailscaleOff()
+    console.log(v['no-service'] ? '\nReady. Start the hub with: npm start' : `\nOpen your hub: ${(await addresses())()}`)
+    if (!settings().apps.length) console.log(`Add an app:    ${HUB} add --name "My Page" --page path/to/page`)
+  },
+
+  async doctor() {
+    let bad = false
+    const say = (mark, text) => { if (mark === 'fix') bad = true; console.log(`${mark.padEnd(5)}${text}`) }
+    say('ok', `Node ${process.versions.node}`)
+    let config
+    try { config = settings(); say('ok', `apps.json, ${config.apps.length} ${config.apps.length === 1 ? 'app' : 'apps'}`) } catch (error) { say('fix', `apps.json: ${error.message}`) }
+    const own = service(STATE)
+    if (existsSync(own.file)) say('ok', `Starts at login. Log: ${own.log}`)
+    else say('note', `Does not start at login. To change that: ${HUB} install`)
+    if (config) {
+      const who = await whoAnswers(config.port)
+      if (who === 'hub') {
+        say('ok', `The hub answers on http://localhost:${config.port}/`)
+        const { apps, problems } = await (await api('')).json()
+        for (const problem of problems) say('fix', problem)
+        for (const app of apps) if (app.error) say('fix', `${app.name}: ${app.error}`)
+      } else say('fix', who ? `Another program uses port ${config.port}. Pick a different one with: ${HUB} setup --port 9500` : `The hub is not running. Start it with: ${HUB} setup`)
+      if (!config.tailscale) say('note', `Only this computer can open the hub. To add your other devices: ${HUB} tailscale on`)
+      else try { await tailnetName(); say('ok', `Your other devices can open ${(await addresses())()}`) } catch (error) { say('fix', error.message) }
+    }
+    if (bad) process.exitCode = 1
+  },
+
+  async list() {
+    const { apps, problems } = await (await api('')).json(), address = await addresses()
+    console.log(`${'hub'.padEnd(24)} ${'running'.padEnd(9)} ${address()}`)
+    for (const app of apps) console.log(`${app.id.padEnd(24)} ${app.state.padEnd(9)} ${address(app.port)}${app.error ? `  ${app.error}` : ''}`)
+    for (const problem of problems) console.log(`Problem: ${problem}`)
+  },
+
+  async add() {
+    const v = options({ name: 'string', note: 'string', page: 'string', dir: 'string', run: 'string', icon: 'string', 'always-on': 'boolean', idle: 'string' })
+    if (!v.name) throw new Error(HELP)
+    for (const key of ['page', 'dir', 'icon']) if (v[key]) { v[key] = resolve(v[key]); if (!existsSync(v[key])) throw new Error(`${v[key]} does not exist`) }
+    if (v.run && !/\{port\}|\$\{?PORT\b|%PORT%/.test(v.run)) console.warn('Note: the command does not mention {port}, so the app itself must read the PORT variable.')
+    settings()
+    let port = FIRST_PORT
+    editConfig(CONFIG, ({ apps }) => {
+      while (apps.some(app => app.port === port)) port++
+      apps.push({ id: slug(v.name), name: v.name, note: v.note, port, icon: v.icon, page: v.page, dir: v.dir, run: v.run, alwaysOn: v['always-on'], idleMinutes: v.idle && Number(v.idle) })
+    })
+    console.log(`Added "${slug(v.name)}". It appears on the hub within a few seconds: ${(await addresses())(port)}`)
+  },
+
+  async remove() {
+    const id = needId()
+    editConfig(CONFIG, ({ apps }) => apps.splice(apps.findIndex(app => app.id === id), 1))
+    console.log(`Removed "${id}" from the hub. Its project files were not touched.`)
+  },
+
+  async log() { process.stdout.write(await (await api(`/${needId()}/log`)).text()) },
+  async start() { await api(`/${needId()}/start`, 'POST') },
+  async stop() { await api(`/${needId()}/stop`, 'POST') },
+  async restart() { await api(`/${needId()}/restart`, 'POST') },
+
+  async tailscale() {
+    if (rest[0] === 'on') { await tailscaleOn(); console.log(`On. Open your hub: ${(await addresses())()}`) }
+    else if (rest[0] === 'off') { await tailscaleOff(); console.log('Off. Only this computer can open the hub now.') }
+    else throw new Error(`Use: ${HUB} tailscale on, or off`)
+  },
+
+  install,
+  async uninstall() {
+    await service(STATE).uninstall()
+    await stopLeftovers(PIDS)
+    if (settings().tailscale) await tailscaleOff().catch(error => console.log(`The Tailscale addresses are still set. ${error.message}`))
+    console.log(`Uninstalled. Your list of apps is still in ${CONFIG}. You can delete this folder now.`)
+  },
+
+  // Used by the Windows sign-in entry.
+  async 'keep-alive'() { await service(STATE).keepAlive(MAIN) },
+}
+
+try {
+  if (!Object.hasOwn(commands, command ?? '')) {
+    console.log(HELP)
+    if (command && !['help', '--help', '-h'].includes(command)) process.exitCode = 1
+  } else await commands[command]()
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 1
+  if (command === 'serve') process.exit()
+}

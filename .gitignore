@@ -1,0 +1,8 @@
+# Your own apps and settings stay on your computer.
+/apps.json
+/apps.json.tmp
+/icons/
+/.state/
+
+.DS_Store
+node_modules/

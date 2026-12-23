@@ -1,0 +1,39 @@
+# Troubleshooting
+
+Start with `./hub doctor` (`.\hub.cmd doctor` on Windows). It checks the setup and names the fix.
+
+**"Another program uses port 9000"**
+Move the hub with `./hub setup --port 9500`, or stop the other program.
+
+**An app says "Nothing answered on port …"**
+Its command ignores the port the hub gave it. Put `{port}` in the command, or make the app read the `PORT` variable. `./hub log ID` shows what the app printed.
+
+**"command not found", but the command works in a terminal**
+The hub uses the `PATH` a new terminal had when you installed it. Run `./hub install` to read it again. If the command comes from a version manager that only changes `PATH` inside a project folder, use the full path of the program in the app's `run` command.
+
+**The hub stopped working after a Node.js update**
+Version managers put each version in its own folder, and the old one may be gone. Run the setup script again.
+
+**On Linux, the hub stops when I log out**
+Run `loginctl enable-linger` once.
+
+**On Linux, "no systemd user session"**
+The system does not use systemd, or you are in a container. Run `./setup.sh --no-service` and start the hub with `npm start`, or with your own service manager. In WSL, turn on systemd in `/etc/wsl.conf`.
+
+**On macOS, the hub is gone after a restart**
+It starts when you log in. With FileVault on, nothing runs before that.
+
+**On Windows, "hub" opens a file or is not found**
+Write `.\hub.cmd` with the ending, in PowerShell too.
+
+**On Windows, a program keeps running after its app crashed**
+The hub stops everything an app started when it stops the app. If the app ends by itself, Windows does not tell which helpers belonged to it. End them in Task Manager.
+
+**My phone cannot open the address**
+Check that Tailscale is connected on both devices and signed in to the same account. Then run `./hub doctor` on the computer. The first visit can take some seconds while Tailscale gets a certificate.
+
+**"Address port … is already used by something else in Tailscale"**
+You use `tailscale serve` for something else on that port. The hub never replaces it. See what it is with `tailscale serve status`. For an app, you can give it another port in `apps.json`. The hub itself always uses 443.
+
+**An app does not look right behind the hub**
+Some dev servers refuse unknown origins for live reload. Allow your `ts.net` address in the app's settings, for example `allowedDevOrigins` in Next.js.

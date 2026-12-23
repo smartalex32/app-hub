@@ -1,0 +1,10 @@
+{
+  "name": "app-hub",
+  "version": "1.0.0",
+  "description": "A home page for the web apps you are building, on your own computer",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node src/main.mjs serve", "test": "node --test test/hub.test.mjs" }
+}

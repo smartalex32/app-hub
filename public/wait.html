@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#030b12">
+<title>Starting</title>
+<style>
+@font-face{font-family:Chakra;src:url(/__hub/font.woff2) format("woff2");font-weight:600;font-display:swap}
+:root{color-scheme:dark;--c:#5fdcff}
+*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-content:center;justify-items:center;gap:18px;padding:24px;background:radial-gradient(80% 60% at 50% 45%,#0a3448,#030b12 75%) #030b12;color:#dcf8ff;font:600 16px/1.4 Chakra,system-ui,sans-serif;text-align:center;grid-template-columns:minmax(0,640px)}
+.bad{--c:#ff7a63}
+#reactor{position:relative;width:180px;height:180px;background:radial-gradient(circle,#d8f8ff99 0,#5fdcff4d 22%,transparent 62%)}.bad #reactor{background:radial-gradient(circle,#ff7a6366 0,transparent 62%);width:110px;height:110px}
+svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--c);animation:turn 1.4s linear infinite}svg+svg{animation:turn 3.4s linear infinite reverse}svg+svg+svg{animation-duration:9s;animation-direction:normal}
+@keyframes turn{to{transform:rotate(360deg)}}
+.off svg{animation:none}.off svg:first-child{display:none}
+@media(prefers-reduced-motion:reduce){svg{animation:none!important}#reactor{animation:pulse 1.6s ease-in-out infinite alternate}.off #reactor{animation:none}@keyframes pulse{from{opacity:.5}}}
+h1{font-size:24px;line-height:1.2;margin:0;text-shadow:0 0 18px var(--c)}p{margin:0;color:#86b8c8;overflow-wrap:anywhere}
+pre{width:100%;margin:0;max-height:40svh;overflow:auto;text-align:left;font:13px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#020a10b3;border-left:2px solid var(--c);padding:12px}
+button{font:inherit;min-height:46px;padding:8px 24px;border:0;background:#8feaff;color:#03202c;cursor:pointer;touch-action:manipulation;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px)}button:active{background:#e4fbff}[hidden]{display:none!important}
+</style>
+<body>
+<div id="reactor" aria-hidden="true"><svg viewBox="0 0 180 180"><circle cx="90" cy="90" r="86" stroke-width="3" stroke-dasharray="150 390"/></svg><svg viewBox="0 0 180 180"><circle cx="90" cy="90" r="70" stroke-width="12" stroke-dasharray="62 11.3"/></svg><svg viewBox="0 0 180 180"><circle cx="90" cy="90" r="50" stroke-width="2" stroke-dasharray="40 12.4"/></svg></div>
+<h1 id="title" role="status">Starting</h1><p id="why" hidden></p><pre id="log" hidden></pre><button id="again" hidden>Start again</button>
+<script>
+const $ = id => document.getElementById(id), began = Date.now()
+async function check() {
+  try {
+    const app = await (await fetch('/__hub/status', { cache: 'no-store' })).json()
+    if (app.state === 'running') return location.reload()
+    const bad = app.state === 'crashed', off = bad || app.state === 'asleep'
+    document.body.className = `${bad ? 'bad' : ''} ${off ? 'off' : ''}`
+    $('title').textContent = document.title = bad ? `${app.name} could not start` : off ? `${app.name} is stopped` : `Starting ${app.name}`
+    $('why').textContent = app.error ?? (Date.now() - began > 15000 ? 'Still starting. The first start can take longer.' : '')
+    $('why').hidden = !$('why').textContent
+    $('log').textContent = app.log
+    $('log').hidden = !app.log
+    $('again').hidden = !off
+  } catch {}
+  setTimeout(check, 600)
+}
+$('again').onclick = () => fetch('/__hub/start', { method: 'POST', headers: { 'x-app-hub': '1' } })
+check()
+</script>
+</body>
+</html>
