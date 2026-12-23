@@ -94,15 +94,15 @@ export function nameOf({ pid, pgid, path, args, folder }, hubApps = new Map(), h
 }
 
 // One line per app: a browser's many helpers count together.
-export function group(processes, hubApps, hubPid) {
+export function group(processes, hubApps, limit = LIST) {
   const groups = new Map()
   for (const item of processes) {
-    const { name, where } = nameOf(item, hubApps, hubPid), key = `${name}\n${where}`
+    const { name, where } = nameOf(item, hubApps), key = `${name}\n${where}`
     const entry = groups.get(key) ?? { name, where, value: 0, count: 0 }
     entry.value += item.value; entry.count++
     groups.set(key, entry)
   }
-  return [...groups.values()].sort((a, b) => b.value - a.value).slice(0, LIST)
+  return [...groups.values()].sort((a, b) => b.value - a.value).slice(0, limit)
 }
 
 const recentProcesses = remember(2000, processes)
@@ -114,8 +114,8 @@ function ownerOf(item, parents, hubApps) {
 }
 
 // The biggest users of 'cpu' (as a share of the whole computer) or 'memory' (in bytes).
-export async function biggest(kind, hubApps) {
+export async function biggest(kind, hubApps, limit) {
   const all = await recentProcesses(), parents = new Map(all.map(item => [item.pid, item.ppid]))
   const list = all.map(item => ({ ...item, pgid: item.pgid ?? ownerOf(item, parents, hubApps), value: kind === 'cpu' ? item.cpu / 100 / CORES : item.memory }))
-  return group(list, hubApps).filter(item => item.value >= (kind === 'cpu' ? .0001 : 2 ** 20))
+  return group(list, hubApps, limit).filter(item => item.value >= (kind === 'cpu' ? .0001 : 2 ** 20))
 }

@@ -14,7 +14,7 @@ export const parseTop = text => text.slice(text.lastIndexOf('\nPID ')).split('\n
 const column = text => new Map(text.split('\n').flatMap(line => { const [, pid, rest] = /^\s*(\d+)\s+(.*?)\s*$/.exec(line) ?? []; return pid ? [[+pid, rest]] : [] }))
 
 async function onMac() {
-  const rows = parseTop(await run('/usr/bin/top', ['-l', '2', '-s', '1', '-stats', 'pid,ppid,cpu,mem,command'])).filter(row => row.ppid !== process.pid)
+  const rows = parseTop(await run('/usr/bin/top', ['-l', '2', '-s', '1', '-stats', 'pid,ppid,cpu,mem,command'])).filter(row => !(row.ppid === process.pid && row.command === 'top'))
   const [paths, args, groups] = (await Promise.all(['comm', 'args', 'pgid'].map(field => run('/bin/ps', ['-Awwo', `pid=,${field}=`])))).map(column)
   const list = rows.map(row => ({ ...row, path: paths.get(row.pid) ?? row.command, args: args.get(row.pid) ?? '', pgid: +groups.get(row.pid) }))
   // The working folder tells which project a dev server or agent belongs to. macOS's own processes have none worth showing.

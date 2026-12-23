@@ -10,7 +10,7 @@ import { parseConfig, slug } from '../src/config.mjs'
 import { findIcon } from '../src/icon.mjs'
 import { processStart, spawnShell } from '../src/platform.mjs'
 import { parseStat, parseTop } from '../src/processes.mjs'
-import { group, level, nameOf, parseMemory } from '../src/system.mjs'
+import { biggest, group, level, nameOf, parseMemory } from '../src/system.mjs'
 import { plan } from '../src/tailscale.mjs'
 
 const HUB = 9180
@@ -266,11 +266,13 @@ test('names and adds up what is using the computer', async t => {
   assert.deepEqual([[1, 1000], [2, 1000], [4, 1000], [1, 800], [1, 660], [2, 660]].map(([pressure, total]) => parseMemory(stat, pressure, total).level), ['normal', 'high', 'critical', 'high', 'critical', 'critical'])
   assert.deepEqual([.69, .7, .9].map(share => level(share, .7, .9)), ['normal', 'high', 'critical'])
 
-  await setup(t, [server()])
+  const { state } = await setup(t, [server()])
   const { pid } = JSON.parse((await ask(9181)).text)
   assert.ok(pid)
   const { system } = JSON.parse((await ask(HUB, '/api/apps')).text)
   assert.ok(system.memory.used > 1e8 && system.memory.share < 1.2 && system.cpu.share <= 1)
+  const everything = await biggest('memory', new Map([[state('srv').child.pid, 'Srv']]), Infinity)
+  assert.ok(everything.some(x => x.name === 'Srv' && x.where === 'Opened from this hub'), 'apps of the hub are listed')
   const memory = JSON.parse((await ask(HUB, '/api/usage/memory')).text)
   assert.ok(memory.length > 1 && memory[0].value >= memory.at(-1).value && memory.every(x => x.name))
   assert.ok(JSON.parse((await ask(HUB, '/api/usage/memory')).text).length <= 6)
