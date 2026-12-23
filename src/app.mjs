@@ -62,6 +62,7 @@ export class App {
       for (const host of ['127.0.0.1', '::1']) {
         if (await answers(host, port) && this.child === child) {
           Object.assign(this, { state: 'running', target: { host, port }, lastUsed: Date.now(), startedAt: Date.now() })
+          this.onProcess(this.config.id, child.pid)
           return
         }
       }

@@ -6,7 +6,7 @@ import { App } from './app.mjs'
 import { findIcon } from './icon.mjs'
 import { loadConfig } from './config.mjs'
 import { sendFile, sendText, servePage } from './files.mjs'
-import { killTree, processStart } from './platform.mjs'
+import { family, killTree, processStart } from './platform.mjs'
 import { proxy, proxyUpgrade } from './proxy.mjs'
 import { biggest, systemStatus } from './system.mjs'
 
@@ -36,7 +36,7 @@ const close = server => new Promise(done => { server.close(done); server.closeAl
 export async function stopLeftovers(statePath) {
   let leftovers = {}
   try { leftovers = JSON.parse(readFileSync(statePath, 'utf8')) } catch {}
-  await Promise.all(Object.values(leftovers).map(async ({ pid, started }) => started && await processStart(pid) === started ? killTree(pid) : null))
+  await Promise.all(Object.values(leftovers).flat().map(async ({ pid, started }) => started && await processStart(pid) === started ? killTree(pid) : null))
 }
 
 // sync(ports) gives the hub and these app ports an address on Tailscale. It returns the ports it could not use, with the reason.
@@ -46,11 +46,13 @@ export async function createHub({ configPath, statePath, port, sync, startTimeou
   let config = {}, configError = null, addressError = null, synced = false, work = Promise.resolve()
 
   const savePids = () => { mkdirSync(dirname(statePath), { recursive: true }); writeFileSync(statePath, JSON.stringify(pids)) }
+  // Called when an app's process starts, again when the app answers, and without a pid when it ends.
+  const current = {}
   const onProcess = async (id, pid) => {
+    current[id] = pid
     if (!pid) { delete pids[id]; return savePids() }
-    const entry = pids[id] = { pid, started: '' }
-    entry.started = await processStart(pid)
-    if (pids[id] === entry) savePids()
+    const list = await family(pid)
+    if (current[id] === pid && list.length) { pids[id] = list; savePids() }
   }
   await stopLeftovers(statePath)
 

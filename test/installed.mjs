@@ -29,7 +29,7 @@ for (const kind of ['cpu', 'memory']) console.log(kind, await usage(kind))
 assert.ok((await usage('memory')).some(item => item.name === 'Server' && item.value > 2e8), 'the app is recognised among the running programs')
 hub('list')
 
-const { server: { pid } } = JSON.parse(readFileSync(join(root, '.state/pids.json'), 'utf8'))
+const { server: [{ pid }] } = JSON.parse(readFileSync(join(root, '.state/pids.json'), 'utf8'))
 assert.ok(pid)
 const own = execFileSync(process.execPath, ['--input-type=module', '-e', `import { processes } from ${JSON.stringify(new URL('../src/processes.mjs', import.meta.url).href)}; const all = await processes(); console.log(all.find(item => item.pid === ${pid}).ppid)`], { encoding: 'utf8' })
 process.kill(+own, 'SIGKILL')

@@ -36,6 +36,17 @@ export async function processStart(pid) {
   } catch { return '' }
 }
 
+// What to stop when the hub was killed and could not do it itself: a list of { pid, started }.
+// Elsewhere the group is enough. Windows ends the shell together with the hub but not what the shell started, so note each one.
+export async function family(pid) {
+  if (!WINDOWS) return [{ pid, started: await processStart(pid) }]
+  const said = await powershell(`$all=Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId;$ids=@(${+pid});for($i=0;$i -lt $ids.Count;$i++){$up=$ids[$i];$ids+=@($all|Where-Object{$_.ParentProcessId -eq $up -and $ids -notcontains $_.ProcessId}|ForEach-Object{$_.ProcessId})};Get-Process -Id $ids -ErrorAction SilentlyContinue|ForEach-Object{'{0} {1}' -f $_.Id,$_.StartTime.ToFileTimeUtc()}`).catch(() => '')
+  const found = [...said.matchAll(/^(\d+) (\d+)/gm)].map(([, id, started]) => ({ pid: +id, started }))
+  // A process older than its parent only has the number of a parent that ended long ago.
+  const root = found.find(item => item.pid === pid)
+  return root ? found.filter(item => BigInt(item.started) >= BigInt(root.started)) : []
+}
+
 const searchPath = () => (process.env.PATH ?? process.env.Path ?? '').split(delimiter).filter(Boolean)
 export const findProgram = (name, extra = []) => [...searchPath().map(folder => join(folder, WINDOWS ? `${name}.exe` : name)), ...extra].find(existsSync) ?? null
 
