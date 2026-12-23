@@ -47,12 +47,12 @@ export async function createHub({ configPath, statePath, port, sync, startTimeou
 
   const savePids = () => { mkdirSync(dirname(statePath), { recursive: true }); writeFileSync(statePath, JSON.stringify(pids)) }
   // Called when an app's process starts, again when the app answers, and without a pid when it ends.
-  const current = {}
+  const latest = {}
   const onProcess = async (id, pid) => {
-    current[id] = pid
+    const call = latest[id] = {}
     if (!pid) { delete pids[id]; return savePids() }
     const list = await family(pid)
-    if (current[id] === pid && list.length) { pids[id] = list; savePids() }
+    if (latest[id] === call && list.length) { pids[id] = list; savePids() }
   }
   await stopLeftovers(statePath)
 
