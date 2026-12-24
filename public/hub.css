@@ -69,6 +69,7 @@ main{margin-top:26px;perspective:1100px}
 .running .emblem svg:first-child{animation:turn 14s linear infinite}
 .starting .emblem{color:var(--gold)}.starting .emblem svg:first-child{animation:turn 1.1s linear infinite}
 .crashed .emblem,.bad .emblem{color:var(--red)}
+.version{color:var(--soft);font-size:14px;margin-top:4px}.version span{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:pre;vertical-align:bottom}
 .state{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--soft);margin-top:7px;overflow-wrap:anywhere}
 .state i{flex:none;margin-left:3px;width:9px;height:9px;transform:rotate(45deg);border:2px solid currentColor}
 .state.running,.state.ready{color:var(--holo)}.state.starting{color:var(--gold)}.state.crashed,p.crashed{color:var(--red)}
@@ -99,6 +100,7 @@ dialog[open]{opacity:1;transform:none}@starting-style{dialog[open]{opacity:0;tra
 dialog::backdrop{background:#01060ad9}
 .stack{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}.row{display:flex;gap:10px;flex-wrap:wrap}
 .dhead{display:flex;justify-content:space-between;gap:12px}.dhead h2{font-size:23px;line-height:1.2;overflow-wrap:anywhere}.x{margin:-10px 0 0;flex:none;justify-items:end}
+#d-problem{display:grid;gap:12px;justify-items:start;overflow-wrap:anywhere}
 #d-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 16px;font-size:15px}#d-facts dd{overflow-wrap:anywhere}#d-facts dt{font-size:15px}
 #usage{width:min(520px,calc(100vw - 20px))}#u-now{color:var(--tone);margin-top:4px}
 /* Keeps its size while the first measurement runs. */

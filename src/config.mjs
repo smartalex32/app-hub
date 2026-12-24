@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from 'node:fs'
 import { resolve, dirname } from 'node:path'
 import { homedir } from 'node:os'
 
@@ -40,6 +40,11 @@ export function parseConfig(text, base) {
     return app
   }) }
 }
+
+// Null when it is missing or this user may not look.
+export const look = path => { try { return statSync(path) } catch { return null } }
+// The folder an app's files are in.
+export const folderOf = ({ dir, page }) => dir ?? (look(page)?.isDirectory() ? page : dirname(page))
 
 export const loadConfig = path => parseConfig(readFileSync(path, 'utf8'), dirname(path))
 

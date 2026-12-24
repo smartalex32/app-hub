@@ -1,10 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
 import http from 'node:http'
 import net from 'node:net'
-import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, utimesSync } from 'node:fs'
+import { chmodSync, cpSync, mkdtempSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createHub } from '../src/server.mjs'
 import { parseConfig, slug } from '../src/config.mjs'
 import { findIcon } from '../src/icon.mjs'
@@ -12,6 +14,7 @@ import { processStart, spawnShell } from '../src/platform.mjs'
 import { parseStat, parseTop } from '../src/processes.mjs'
 import { biggest, group, level, nameOf, parseMemory } from '../src/system.mjs'
 import { plan } from '../src/tailscale.mjs'
+import { findVersion } from '../src/version.mjs'
 
 const HUB = 9180
 const sleep = ms => new Promise(done => setTimeout(done, ms))
@@ -52,6 +55,14 @@ async function setup(t, apps, options = {}) {
   const hub = await make()
   t.after(() => hub.close())
   return { hub, dir, save, make, configPath, state: id => hub.apps.get(id).app }
+}
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: 'pipe' })
+// Runs the command line of a copy, with an empty home folder so it can never find the hub installed on this computer.
+function copyHub() {
+  const dir = mkdtempSync(join(tmpdir(), 'hub copy ')), root = join(dirname(fileURLToPath(import.meta.url)), '..'), home = mkdtempSync(join(tmpdir(), 'home-'))
+  for (const name of ['src', 'public', 'package.json', '.gitignore', '.gitattributes', 'hub', 'hub.cmd', 'setup.sh', 'setup.cmd']) cpSync(join(root, name), join(dir, name), { recursive: true })
+  const cli = (at, ...args) => { const { status, stdout, stderr } = spawnSync(process.execPath, [join(at, 'src/main.mjs'), ...args], { encoding: 'utf8', cwd: at, env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: '' } }); return { status, out: stdout + stderr } }
+  return { dir, cli }
 }
 const server = (over = {}) => ({ id: 'srv', name: 'Srv', port: 9181, dir: '.', run: 'node server.cjs', ...over })
 
@@ -277,4 +288,94 @@ test('names and adds up what is using the computer', async t => {
   assert.ok(memory.length > 1 && memory[0].value >= memory.at(-1).value && memory.every(x => x.name))
   assert.ok(JSON.parse((await ask(HUB, '/api/usage/memory')).text).length <= 6)
   assert.equal((await ask(HUB, '/api/usage/cpu')).status, 200)
+})
+
+test('says which version of a project you are looking at', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'git-')), page = join(dir, 'dist')
+  mkdirSync(page); writeFileSync(join(page, 'index.html'), 'x')
+  assert.equal(await findVersion({ dir }), null, 'not in Git')
+  assert.equal(await findVersion({ dir: join(dir, 'missing') }), null)
+  git(dir, 'init', '-q', '-b', 'main')
+  assert.deepEqual(await findVersion({ dir }), { branch: 'main', changed: true, at: null, subject: '' }, 'no commits yet')
+  git(dir, 'add', '.'); git(dir, 'commit', '-qm', 'First "try"')
+  const { at, ...rest } = await findVersion({ page })
+  assert.deepEqual(rest, { branch: 'main', changed: false, subject: 'First "try"' })
+  assert.ok(Math.abs(Date.now() - at) < 60_000)
+  writeFileSync(join(dir, 'new.txt'), 'x')
+  assert.equal((await findVersion({ page: join(page, 'index.html') })).changed, true)
+  git(dir, 'checkout', '-q', '--detach')
+  assert.match((await findVersion({ dir })).branch, /^[0-9a-f]{7}$/)
+
+  await setup(t, [{ id: 'one', name: 'One', port: 9181, page }])
+  const [app] = JSON.parse((await ask(HUB, '/api/apps')).text).apps
+  assert.equal(app.version.subject, 'First "try"', 'the first answer already has it')
+  assert.ok(Math.abs(Date.now() - app.since) < 60_000)
+  assert.equal(app.report, null)
+})
+
+test('a project the hub may not read is a problem, not a crash', { skip: process.platform === 'win32' || process.getuid() === 0 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'closed-')), page = join(dir, 'in/site')
+  mkdirSync(page, { recursive: true }); chmodSync(join(dir, 'in'), 0)
+  t.after(() => chmodSync(join(dir, 'in'), 0o700))
+  await setup(t, [{ id: 'one', name: 'One', port: 9181, page }])
+  const [app] = JSON.parse((await ask(HUB, '/api/apps')).text).apps
+  assert.equal(app.version, null); assert.match(app.error, /does not exist/)
+})
+
+test('a problem comes with a report for an agent', async t => {
+  await setup(t, [server({ run: `node -e "console.log('x'.repeat(5000));console.log('broken thing');process.exit(4)"` }), { id: 'gone', name: 'Gone', port: 9182, page: 'nowhere' }])
+  await ask(9181, '/', { headers: OPEN })
+  const report = await until(async () => JSON.parse((await ask(9181, '/__hub/status')).text).report)
+  for (const part of ['Srv has a problem', 'code 4', 'Command: node -e', 'restart srv', 'Last output:\nbroken thing']) assert.ok(report.includes(part), `${part} in ${report}`)
+  const { apps } = JSON.parse((await ask(HUB, '/api/apps')).text)
+  assert.equal(apps[0].report, report)
+  assert.match(apps[1].report, /does not exist[^]*Page: /)
+})
+
+test('a new name or note does not stop a running app', async t => {
+  const { hub, save } = await setup(t, [server()])
+  const { pid } = JSON.parse((await ask(9181)).text)
+  save([server({ name: 'Better', note: 'New', idleMinutes: 5 })]); await hub.reload()
+  const [app] = JSON.parse((await ask(HUB, '/api/apps')).text).apps
+  assert.deepEqual([app.name, app.note, app.idleMinutes, app.state], ['Better', 'New', 5, 'running'])
+  assert.ok(alive(pid))
+})
+
+test('hub edit changes only what was asked and keeps the address', () => {
+  const { dir, cli } = copyHub(), first = () => JSON.parse(readFileSync(join(dir, 'apps.json'), 'utf8')).apps[0]
+  assert.equal(cli(dir, 'add', '--name', 'My App', '--note', 'Old', '--dir', dir, '--run', 'x {port}').status, 0)
+  const before = first()
+  assert.match(cli(dir, 'edit', 'my-app', '--name', 'Other', '--note', '', '--always-on', '--idle', '5').out, /still .*:9001/)
+  const { note, ...rest } = before
+  assert.deepEqual(first(), { ...rest, name: 'Other', alwaysOn: true, idleMinutes: 5 })
+  cli(dir, 'edit', 'my-app', '--no-always-on', '--idle', '')
+  assert.deepEqual(first(), { ...rest, name: 'Other' })
+  for (const [args, why] of [[[], /what to change/], [['--idle', 'soon'], /--idle/], [['--name', ''], /name/], [['--run', ''], /either/], [['--page', 'src', '--dir', 'src'], /either/], [['--page', 'nowhere'], /does not exist/]]) {
+    const { status, out } = cli(dir, 'edit', 'my-app', ...args)
+    assert.equal(status, 1); assert.match(out, why)
+  }
+  assert.match(cli(dir, 'edit', 'nope', '--note', 'x').out, /No app/)
+  assert.deepEqual(first(), { ...rest, name: 'Other' }, 'a refused change saves nothing')
+  cli(dir, 'edit', 'my-app', '--page', join(dir, 'public'))
+  assert.deepEqual(first(), { id: 'my-app', name: 'Other', port: 9001, page: join(dir, 'public') })
+  cli(dir, 'edit', 'my-app', '--dir', dir, '--run', 'y {port}')
+  assert.deepEqual(first(), { id: 'my-app', name: 'Other', port: 9001, dir, run: 'y {port}' })
+})
+
+test('hub update loads the newest version and sets it up', () => {
+  const { dir: origin, cli } = copyHub(), copy = join(mkdtempSync(join(tmpdir(), 'hub-')), 'my copy')
+  assert.match(cli(origin, 'update').out, /git clone/)
+  git(origin, 'init', '-q', '-b', 'main'); git(origin, 'add', '.'); git(origin, 'commit', '-qm', 'Old')
+  git(origin, 'clone', '-q', origin, copy)
+  assert.match(cli(copy, 'update').out, /already have the newest/)
+  writeFileSync(join(origin, 'package.json'), '{ "type": "module", "version": "2" }'); git(origin, 'commit', '-qam', 'Better things')
+  const updated = cli(copy, 'update')
+  assert.equal(updated.status, 0, updated.out)
+  assert.match(updated.out, /- Better things/); assert.match(updated.out, /Ready[^]*restart it/)
+  assert.match(readFileSync(join(copy, 'package.json'), 'utf8'), /"2"/)
+  writeFileSync(join(origin, 'setup.sh'), 'exit 1'); git(origin, 'commit', '-qam', 'More')
+  writeFileSync(join(copy, 'setup.sh'), 'mine')
+  const refused = cli(copy, 'update')
+  assert.equal(refused.status, 1); assert.match(refused.out, /nothing changed/)
+  assert.equal(readFileSync(join(copy, 'setup.sh'), 'utf8'), 'mine')
 })

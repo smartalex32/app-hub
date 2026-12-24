@@ -6,6 +6,7 @@ A home page for the web apps you are building, on your own computer. Every app g
 
 - **One place for every project.** No more remembering which folder, command and port.
 - **Starts and stops by itself.** Dev servers run only while you use them.
+- **Shows which version you are looking at.** Each card has the project's Git branch and the time of its last commit.
 - **Works on your phone too**, if you want, through your private [Tailscale](https://tailscale.com) network.
 - **Small.** Plain Node.js with no dependencies and no build step, on macOS, Windows and Linux.
 
@@ -72,6 +73,12 @@ The hub picks a free port on every start and puts it in `{port}` and in the `POR
 
 The card shows the app's own icon. The hub reads it from the project's `index.html`, or finds a file with a usual name such as `apple-touch-icon.png`, `favicon.svg` or `public/icon.png`. With no icon it shows the first letter.
 
+To change an app later, use `./hub edit ID` with the same options. It keeps the app's address, so what the app saved in the browser stays. `--note ""` clears an option, and `--no-always-on` lets the app sleep again.
+
+```sh
+./hub edit my-app --name "Better Name" --idle 60
+```
+
 ## Open it from your phone
 
 1. Install [Tailscale](https://tailscale.com/download) on this computer and on your phone, and sign in to the same account on both.
@@ -88,12 +95,14 @@ Everyone and everything that can reach this computer in your Tailscale network c
 | `./hub doctor` | Check the setup and say how to fix it |
 | `./hub start ID`, `stop ID`, `restart ID` | Control one app |
 | `./hub log ID` | What an app printed since its last start |
+| `./hub edit ID` | Change an app and keep its address |
 | `./hub remove ID` | Take an app off the hub. Its files stay. |
 | `./hub tailscale on`, `off` | Open the hub from your other devices, or stop that |
+| `./hub update` | Get the newest version and restart the hub |
 | `./hub setup` | Set up again. Also takes `--port NUMBER` to move the hub itself. |
 | `./hub uninstall` | Stop the hub and no longer start it at login |
 
-To update, run `git pull` and then the setup script again. To remove App Hub, run `./hub uninstall` and delete the folder.
+To update, run `./hub update`. It keeps your settings and stops running apps, which start again when you open them. The hub never looks for updates by itself. To remove App Hub, run `./hub uninstall` and delete the folder.
 
 ## Good to know
 
@@ -103,7 +112,9 @@ To update, run `git pull` and then the setup script again. To remove App Hub, ru
 
 **Security.** The hub listens on `127.0.0.1` only. It has no login of its own: every user of this computer, and every device you let in through Tailscale, can open, start and stop your apps. The web page cannot add or change commands, and other websites cannot control the hub. [SECURITY.md](SECURITY.md) has the details.
 
-**The home page.** The ring has one segment per app, in card order: bright means open or ready, dim is asleep, gold is starting, red has a problem. The outer arcs show the computer's CPU on the left and memory on the right. They turn gold and then red when it gets busy. Click CPU or Memory for the programs using the most.
+**The home page.** The ring has one segment per app, in card order: bright means open or ready, dim is asleep, gold is starting, red has a problem. "Edited since" on a card means the project has changes that are not committed. The outer arcs show the computer's CPU on the left and memory on the right. They turn gold and then red when it gets busy. Click CPU or Memory for the programs using the most.
+
+**When an app breaks.** The app's page and its details have a **Copy for agent** button. It copies the error, folder, command, Git state and last output, ready to paste into a coding agent. Look through it before you share it with anyone else, because apps can print private things.
 
 Something not working? Run `./hub doctor`, then look in [docs/troubleshooting.md](docs/troubleshooting.md).
 

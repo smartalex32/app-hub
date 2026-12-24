@@ -1,6 +1,6 @@
 # Configuration
 
-Everything is in `apps.json` in the App Hub folder. Setup creates it, and `hub add`, `hub remove` and `hub tailscale` edit it. You can also edit it yourself. The hub picks up changes within seconds. If the file has a mistake, the home page says so and the hub keeps running with the last good version.
+Everything is in `apps.json` in the App Hub folder. Setup creates it, and `hub add`, `hub edit`, `hub remove` and `hub tailscale` edit it. You can also edit it yourself. The hub picks up changes within seconds. If the file has a mistake, the home page says so and the hub keeps running with the last good version.
 
 ```json
 {
@@ -47,6 +47,8 @@ Everything is in `apps.json` in the App Hub folder. Setup creates it, and `hub a
 | `icon` | Found in the project | A picture to use instead |
 | `alwaysOn` | `false` | Start with the hub, never sleep, restart after a crash |
 | `idleMinutes` | `30` | Sleep after this long without use |
+
+Changing `name`, `note`, `icon` or `idleMinutes` leaves a running app alone. Any other change stops it, and it starts again when you open it.
 
 An app has either `page`, or `dir` and `run`. Paths can start with `~`. Relative paths start at the App Hub folder.
 

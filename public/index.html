@@ -36,7 +36,7 @@
 <div id="lines" aria-hidden="true"></div>
 <dialog id="details" aria-labelledby="d-name"><div class="stack">
   <div class="dhead"><div><h2 id="d-name"></h2><p id="d-state" class="state"></p></div><button data-do="close" class="x" aria-label="Close"><svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3l12 12M15 3L3 15"/></svg></button></div>
-  <p id="d-error" class="crashed"></p>
+  <div id="d-problem"><p id="d-error" class="crashed"></p><button data-do="copy" id="d-copy">Copy for agent</button></div>
   <dl id="d-facts"></dl>
   <div class="row" id="d-buttons"><button data-do="start">Start</button><button data-do="restart">Restart</button><button data-do="stop">Stop</button></div>
   <div id="d-output"><p class="label">Output since the last start</p><pre id="d-log" tabindex="0"></pre></div>

@@ -4,7 +4,7 @@ Steps for a coding agent. Work through them in order, and move on only when a st
 
 Commands are written for macOS and Linux. On Windows use `.\setup.cmd` for `./setup.sh` and `.\hub.cmd` for `./hub`.
 
-To **update** an existing copy, run `git pull` and `./setup.sh` without options in its folder: it keeps the user's settings. To **repair** one, run `./hub doctor`, apply the fix it names, and look in [troubleshooting.md](troubleshooting.md). Both are done when `./hub doctor` exits with code 0. The steps below are for a first setup.
+To **update** an existing copy, run `./hub update` in its folder: it keeps the user's settings. If that command does not exist yet, run `git pull` and then `./setup.sh` without options. To **repair** one, run `./hub doctor`, apply the fix it names, and look in [troubleshooting.md](troubleshooting.md). Both are done when `./hub doctor` exits with code 0. The steps below are for a first setup.
 
 ## 1. Settle two choices
 
@@ -60,7 +60,7 @@ Ask which project to start with, or suggest ones you can see. For each:
    ./hub list
    curl -sS http://localhost:9001/
    ```
-   If it crashed, `./hub log my-app` has the reason. To change an entry, edit `apps.json` as in [configuration.md](configuration.md) and keep its port.
+   If it crashed, `./hub log my-app` has the reason. To change an entry, use `./hub edit my-app` with the same options as `add`. It keeps the app's address.
 
 **Done when** every app the user picked shows `running` or `ready` and its own page comes back from its address, or the user wants none yet.
 

@@ -10,7 +10,7 @@ App Hub starts programs on your computer, so this is what protects it:
 
 What it does not do:
 
-- There is no login. Every user account on this computer, and every device let in through Tailscale, can open, start and stop your apps, and see their folders, commands and output and the names of programs that use the most CPU or memory. Limit devices with [Tailscale access controls](https://tailscale.com/kb/1018/acls).
+- There is no login. Every user account on this computer, and every device let in through Tailscale, can open, start and stop your apps, and see their folders, commands, output, Git branch and last commit message, and the names of programs that use the most CPU or memory. Limit devices with [Tailscale access controls](https://tailscale.com/kb/1018/acls).
 - Apps are not isolated. They run as you, with your rights. Add only code you trust.
 - The hub cannot stop an app from listening on other addresses by itself. Tell the app to use `127.0.0.1`.
 

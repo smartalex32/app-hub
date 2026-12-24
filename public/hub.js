@@ -7,6 +7,11 @@ let apps = [], shown = null, system = null, usage = null
 const el = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids); return node }
 const setText = (node, text) => { if (node.textContent !== text) node.textContent = text }
 const address = app => `${location.protocol}//${location.hostname}:${app.port}/`
+const ago = time => {
+  const minutes = Math.max(0, Math.floor((Date.now() - time) / 60_000)), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24)
+  return days >= 60 ? `${Math.floor(days / 30)} months ago` : days >= 2 ? `${days} days ago` : hours >= 1 ? `${hours} h ago` : minutes >= 1 ? `${minutes} min ago` : 'just now'
+}
+const versionParts = ({ branch, at, changed }, edits = 'edited since') => [branch, at ? ago(at) : 'no commits yet', at && changed && edits].filter(Boolean)
 const RINGS = '<svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="40" stroke-width="2.5" stroke-dasharray="52 10.8"/></svg><svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="35.5" stroke-width="1"/></svg>'
 
 // A dark drawing on a clear background would vanish here, so it gets a light plate.
@@ -31,11 +36,11 @@ function emblem(app) {
 }
 
 function makeCard(app) {
-  const state = el('p')
+  const state = el('p'), version = el('p', { className: 'version' })
   const link = el('a', { href: address(app), textContent: app.name })
   const more = el('button', { className: 'more', ariaLabel: `${app.name} details`, onclick: () => open(app.id) })
   more.innerHTML = '<svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor" aria-hidden="true"><path d="M4 8.5L6.5 11 4 13.5 1.5 11zM11 8.5l2.5 2.5-2.5 2.5L8.5 11zM18 8.5l2.5 2.5-2.5 2.5-2.5-2.5z"/></svg>'
-  const text = el('div', {}, el('h2', {}, link), ...(app.note ? [el('p', { className: 'note', textContent: app.note })] : []), state)
+  const text = el('div', {}, el('h2', {}, link), ...(app.note ? [el('p', { className: 'note', textContent: app.note })] : []), state, version)
   const node = el('article', {}, el('div', { className: 'in' }, emblem(app), text, more))
   link.onclick = event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey) return
@@ -48,7 +53,7 @@ function makeCard(app) {
     node.style.transform = `rotateY(${((event.clientX - box.x) / box.width - .5) * 7}deg) rotateX(${(.5 - (event.clientY - box.y) / box.height) * 7}deg)`
   }
   node.onpointerleave = () => { node.style.transform = '' }
-  return { node, state }
+  return { node, state, version }
 }
 const tilts = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)')
 
@@ -64,6 +69,12 @@ function drawCards() {
       card.node.className = `card ${mood}${mood === 'crashed' ? ' bad' : ''}`
       card.state.className = `state ${mood}`
       card.state.replaceChildren(el('i'), el('span', { textContent: bad ? app.error : STATES[app.state] }))
+    }
+    const parts = app.version ? versionParts(app.version) : []
+    if (card.parts !== parts.join()) {
+      card.parts = parts.join()
+      card.version.replaceChildren(...parts.map((text, i) => el('span', { textContent: i < parts.length - 1 ? `${text} · ` : text })))
+      card.version.hidden = !parts.length
     }
     card.node.style.setProperty('--i', Math.min(i, 8))
     return card.node
@@ -160,10 +171,14 @@ function drawDetails() {
   $('d-state').className = `state ${app.state}`
   $('d-state').replaceChildren(el('i'), STATES[app.state])
   $('d-error').textContent = app.error ?? ''
-  $('d-error').hidden = !app.error
+  $('d-problem').hidden = !app.error
+  $('d-copy').hidden = !app.report
+  const { version } = app
+  const git = !version ? [] : [['Git', versionParts(version, 'uncommitted changes').join(' · ')], ...version.subject ? [['Last commit', version.subject]] : []]
+  const since = app.since ? [[app.page ? 'File changed' : 'Started', ago(app.since)]] : []
   const facts = app.page ? [['Address', address(app)], ['File', app.page]]
     : [['Address', address(app)], ['Folder', app.dir], ['Command', app.run], ['Sleeps', app.alwaysOn ? 'Never, always on' : `After ${app.idleMinutes} minutes without use`]]
-  $('d-facts').replaceChildren(...facts.flatMap(([name, value]) => [el('dt', { textContent: name }), el('dd', { textContent: value })]))
+  $('d-facts').replaceChildren(...[...facts, ...since, ...git].flatMap(([name, value]) => [el('dt', { textContent: name }), el('dd', { textContent: value })]))
   $('d-buttons').hidden = $('d-output').hidden = !!app.page
   const up = ['running', 'starting'].includes(app.state)
   for (const button of $('d-buttons').children) button.hidden = (button.dataset.do === 'start') === up
@@ -192,12 +207,21 @@ $('reload').onclick = async () => {
   refresh()
 }
 
+async function copyReport() {
+  const button = $('d-copy')
+  const copied = await navigator.clipboard.writeText(apps.find(app => app.id === shown).report).then(() => true, () => false)
+  button.textContent = copied ? 'Copied' : 'Could not copy'
+  clearTimeout(copyReport.timer)
+  copyReport.timer = setTimeout(() => { button.textContent = 'Copy for agent' }, 2000)
+}
+
 function open(id) { shown = id; $('d-log').textContent = ''; drawDetails(); $('details').showModal(); refresh() }
 $('details').onclose = () => { shown = null }
 $('details').onclick = async event => {
   if (event.target === $('details')) return $('details').close()
   const what = event.target.closest('[data-do]')?.dataset.do
   if (what === 'close') return $('details').close()
+  if (what === 'copy') return copyReport()
   if (what) { await fetch(`/api/apps/${shown}/${what}`, { method: 'POST', headers: { 'x-app-hub': '1' } }).catch(() => {}); refresh() }
 }
 

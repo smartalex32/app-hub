@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import net from 'node:net'
 import { dirname, join, resolve } from 'node:path'
@@ -7,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createConfig, editConfig, loadConfig, slug, FIRST_PORT } from './config.mjs'
-import { WINDOWS } from './platform.mjs'
+import { WINDOWS, run } from './platform.mjs'
 import { createHub, stopLeftovers } from './server.mjs'
 import { service } from './service.mjs'
 import { syncTailscale, tailnetName } from './tailscale.mjs'
@@ -20,11 +21,14 @@ const HELP = `App Hub
 
   hub setup                                 set everything up, or apply an update. Safe to repeat
       optional: --tailscale | --no-tailscale  --port NUMBER  --no-service
+  hub update                                get the newest version and restart the hub
   hub doctor                                check the setup and say how to fix it
   hub list                                  apps, state and address
   hub add --name NAME --page PATH           add an HTML file or a built folder
   hub add --name NAME --dir PATH --run CMD  add an app with a server. CMD must use {port}, or the app must read PORT
       optional: --note TEXT  --icon IMAGE  --always-on  --idle MINUTES
+  hub edit ID [the same options as add]     change an app and keep its address. "" clears an option
+      also: --no-always-on
   hub remove ID
   hub log ID
   hub start|stop|restart ID
@@ -34,13 +38,21 @@ const HELP = `App Hub
 
 const [command, ...rest] = process.argv.slice(2)
 const settings = () => { createConfig(CONFIG); return loadConfig(CONFIG) }
-const options = types => parseArgs({ args: rest, options: Object.fromEntries(Object.entries(types).map(([name, type]) => [name, { type }])) }).values
+const options = (types, args = rest) => parseArgs({ args, options: Object.fromEntries(Object.entries(types).map(([name, type]) => [name, { type }])) }).values
 
 const api = async (path, method = 'GET') => {
   const reply = await fetch(`http://127.0.0.1:${settings().port}/api/apps${path}`, { method, headers: { 'x-app-hub': '1' } })
     .catch(() => { throw new Error(`The hub is not running. Start it with: ${HUB} setup`) })
   if (!reply.ok) throw new Error(await reply.text())
   return reply
+}
+const APP_OPTIONS = { name: 'string', note: 'string', page: 'string', dir: 'string', run: 'string', icon: 'string', 'always-on': 'boolean', idle: 'string' }
+// Turns the options of add and edit into settings for apps.json.
+function appSettings(v) {
+  for (const key of ['page', 'dir', 'icon']) if (v[key]) { v[key] = resolve(v[key]); if (!existsSync(v[key])) throw new Error(`${v[key]} does not exist`) }
+  if (v.idle && !(v.idle > 0)) throw new Error('--idle must be a number of minutes above 0')
+  if (v.run && !/\{port\}|\$\{?PORT\b|%PORT%/.test(v.run)) console.warn('Note: the command does not mention {port}, so the app itself must read the PORT variable.')
+  return { name: v.name, note: v.note, icon: v.icon, page: v.page, dir: v.dir, run: v.run, alwaysOn: v['always-on'], idleMinutes: v.idle && Number(v.idle) }
 }
 const needId = () => {
   if (!settings().apps.some(app => app.id === rest[0])) throw new Error(`No app with the id "${rest[0] ?? ''}". See: ${HUB} list`)
@@ -121,6 +133,21 @@ const commands = {
     if (!settings().apps.length) console.log(`Add an app:    ${HUB} add --name "My Page" --page path/to/page`)
   },
 
+  async update() {
+    if (!existsSync(join(ROOT, '.git'))) throw new Error('This copy was not made with "git clone", so it cannot update itself.')
+    const git = (...args) => run('git', ['-C', ROOT, ...args])
+    const before = (await git('rev-parse', 'HEAD')).trim()
+    if (spawnSync('git', ['-C', ROOT, 'pull', '--ff-only', '--quiet'], { stdio: 'inherit' }).status !== 0) throw new Error('The update was not loaded, and nothing changed. The reason is above.')
+    const news = (await git('log', '--no-show-signature', '--format=- %s', `${before}..HEAD`)).trim()
+    if (!news) return console.log(`You already have the newest version. If the hub still runs an older one: ${HUB} setup`)
+    console.log(`New:\n${news}\n`)
+    // The new setup script does the rest, because this program is still the old version. It keeps what was chosen before.
+    const args = [...settings().tailscale ? [] : ['--no-tailscale'], ...existsSync(service(STATE).file) ? [] : ['--no-service']]
+    const { status } = WINDOWS ? spawnSync('cmd.exe', ['/d', '/c', '.\\setup.cmd', ...args], { cwd: ROOT, stdio: 'inherit' }) : spawnSync('/bin/sh', ['setup.sh', ...args], { cwd: ROOT, stdio: 'inherit' })
+    if (status !== 0) throw new Error('The new version is loaded, but setting it up failed. The reason is above. Then run the setup script again.')
+    if (args.includes('--no-service')) console.log('If the hub is running, restart it to use the new version.')
+  },
+
   async doctor() {
     let bad = false
     const say = (mark, text) => { if (mark === 'fix') bad = true; console.log(`${mark.padEnd(5)}${text}`) }
@@ -152,17 +179,34 @@ const commands = {
   },
 
   async add() {
-    const v = options({ name: 'string', note: 'string', page: 'string', dir: 'string', run: 'string', icon: 'string', 'always-on': 'boolean', idle: 'string' })
+    const v = options(APP_OPTIONS)
     if (!v.name) throw new Error(HELP)
-    for (const key of ['page', 'dir', 'icon']) if (v[key]) { v[key] = resolve(v[key]); if (!existsSync(v[key])) throw new Error(`${v[key]} does not exist`) }
-    if (v.run && !/\{port\}|\$\{?PORT\b|%PORT%/.test(v.run)) console.warn('Note: the command does not mention {port}, so the app itself must read the PORT variable.')
+    const { name, ...more } = appSettings(v)
     settings()
     let port = FIRST_PORT
     editConfig(CONFIG, ({ apps }) => {
       while (apps.some(app => app.port === port)) port++
-      apps.push({ id: slug(v.name), name: v.name, note: v.note, port, icon: v.icon, page: v.page, dir: v.dir, run: v.run, alwaysOn: v['always-on'], idleMinutes: v.idle && Number(v.idle) })
+      apps.push({ id: slug(name), name, port, ...more })
     })
-    console.log(`Added "${slug(v.name)}". It appears on the hub within a few seconds: ${(await addresses())(port)}`)
+    console.log(`Added "${slug(name)}". It appears on the hub within a few seconds: ${(await addresses())(port)}`)
+  },
+
+  async edit() {
+    const id = needId(), v = options({ ...APP_OPTIONS, 'no-always-on': 'boolean' }, rest.slice(1))
+    if (!Object.keys(v).length) throw new Error(`Say what to change, for example: ${HUB} edit ${id} --note "What it is"`)
+    const changes = appSettings(v)
+    let port
+    editConfig(CONFIG, ({ apps }) => {
+      const app = apps.find(app => app.id === id)
+      port = app.port
+      // A page and a server exclude each other, so choosing one ends the other.
+      if (v.page && !v.dir && !v.run) { delete app.dir; delete app.run }
+      if (v.run && !v.page) delete app.page
+      if (v['no-always-on']) delete app.alwaysOn
+      for (const [key, value] of Object.entries(changes)) if (value === '') delete app[key]; else if (value !== undefined) app[key] = value
+      if (app.page && app.dir) throw new Error(`${app.name}: needs either "page", or "dir" and "run"`)
+    })
+    console.log(`Changed "${id}". Its address is still ${(await addresses())(port)}`)
   },
 
   async remove() {

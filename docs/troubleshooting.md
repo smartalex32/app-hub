@@ -14,6 +14,12 @@ The hub uses the `PATH` a new terminal had when you installed it. Run `./hub ins
 **The hub stopped working after a Node.js update**
 Version managers put each version in its own folder, and the old one may be gone. Run the setup script again.
 
+**A card shows no Git branch**
+The app's folder is not in a Git repository, or the hub cannot find `git`. Run `./hub install` after installing Git. In a very large project, Git may need more than the 5 seconds the hub gives it.
+
+**"The update was not loaded"**
+You changed App Hub's own files, and Git does not overwrite them. `git status` lists them. Commit your changes on a branch of your own, or undo them, and run `./hub update` again.
+
 **On Linux, the hub stops when I log out**
 Run `loginctl enable-linger` once.
 
