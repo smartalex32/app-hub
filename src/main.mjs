@@ -27,7 +27,8 @@ const HELP = `App Hub
   hub add --name NAME --page PATH           add an HTML file or a built folder
   hub add --name NAME --dir PATH --run CMD  add an app with a server. CMD must use {port}, or the app must read PORT
       optional: --note TEXT  --icon IMAGE  --always-on  --idle MINUTES
-                --part-of ID                show it inside another app's details, as a variation
+                --part-of ID                show it inside another app or a list
+  hub add --name NAME --list                add a card that only holds other apps. Put them in with --part-of
   hub preview ID [FOLDER or BRANCH]         open a Git worktree of an app at its own address, or list them
   hub edit ID [the same options as add]     change an app and keep its address. "" clears an option
       also: --no-always-on
@@ -48,6 +49,7 @@ const api = async (path, method = 'GET') => {
   if (!reply.ok) throw new Error(await reply.text())
   return reply
 }
+const count = apps => { const n = apps.filter(app => !app.list).length; return `${n} ${n === 1 ? 'app' : 'apps'}` }
 const APP_OPTIONS = { name: 'string', note: 'string', page: 'string', dir: 'string', run: 'string', icon: 'string', 'always-on': 'boolean', idle: 'string', 'part-of': 'string' }
 // Turns the options of add and edit into settings for apps.json.
 function appSettings(v) {
@@ -95,7 +97,7 @@ async function install() {
 async function tailscaleOn() {
   const { port, apps } = settings()
   await tailnetName()
-  const conflicts = await syncTailscale(port, apps.map(app => app.port))
+  const conflicts = await syncTailscale(port, apps.map(app => app.port).filter(Boolean))
   editConfig(CONFIG, config => { config.tailscale = true })
   for (const problem of conflicts.values()) console.log(`Problem: ${problem}`)
 }
@@ -158,7 +160,7 @@ const commands = {
     const say = (mark, text) => { if (mark === 'fix') bad = true; console.log(`${mark.padEnd(5)}${text}`) }
     say('ok', `Node ${process.versions.node}`)
     let config
-    try { config = settings(); say('ok', `apps.json, ${config.apps.length} ${config.apps.length === 1 ? 'app' : 'apps'}`) } catch (error) { say('fix', `apps.json: ${error.message}`) }
+    try { config = settings(); say('ok', `apps.json, ${count(config.apps)}`) } catch (error) { say('fix', `apps.json: ${error.message}`) }
     const own = service(STATE)
     if (existsSync(own.file)) say('ok', `Starts at login. Log: ${own.log}`)
     else say('note', `Does not start at login. To change that: ${HUB} install`)
@@ -180,7 +182,7 @@ const commands = {
     const { apps, problems } = await (await api('')).json(), address = await addresses()
     console.log(`${'hub'.padEnd(24)} ${'running'.padEnd(9)} ${address()}`)
     const show = (app, indent = '') => {
-      console.log(`${`${indent}${app.id}`.padEnd(24)} ${app.state.padEnd(9)} ${address(app.port)}${app.worktree ? `  ${app.name}` : ''}${app.error ? `  ${app.error}` : ''}`)
+      console.log(`${`${indent}${app.id}`.padEnd(24)} ${(app.list ? 'list' : app.state).padEnd(9)} ${app.list ? '' : address(app.port)}${app.worktree ? `  ${app.name}` : ''}${app.error ? `  ${app.error}` : ''}`)
       for (const part of apps.filter(other => other.partOf === app.id)) show(part, `${indent}  `)
     }
     for (const app of apps) if (!app.partOf) show(app)
@@ -188,15 +190,16 @@ const commands = {
   },
 
   async add() {
-    const v = options(APP_OPTIONS)
+    const v = options({ ...APP_OPTIONS, list: 'boolean' })
     if (!v.name) throw new Error(HELP)
     const { name, ...more } = appSettings(v)
     settings()
     let port = FIRST_PORT
     editConfig(CONFIG, ({ apps }) => {
       while (apps.some(app => app.port === port)) port++
-      apps.push({ id: slug(name), name, port, ...more })
+      apps.push({ id: slug(name), name, port: v.list ? undefined : port, ...more, list: v.list })
     })
+    if (v.list) return console.log(`Added the list "${slug(name)}". Put an app in it with: ${HUB} edit ID --part-of ${slug(name)}`)
     console.log(`Added "${slug(name)}". It appears on the hub within a few seconds: ${(await addresses())(port)}`)
   },
 
@@ -215,12 +218,12 @@ const commands = {
       for (const [key, value] of Object.entries(changes)) if (value === '') delete app[key]; else if (value !== undefined) app[key] = value
       if (app.page && app.dir) throw new Error(`${app.name}: needs either "page", or "dir" and "run"`)
     })
-    console.log(`Changed "${id}". Its address is still ${(await addresses())(port)}`)
+    console.log(`Changed "${id}".${port ? ` Its address is still ${(await addresses())(port)}` : ''}`)
   },
 
   async remove() {
     const id = needId(), parts = settings().apps.filter(app => app.partOf === id).map(app => app.id)
-    if (parts.length) throw new Error(`Remove its variations first, or give them their own card with: ${HUB} edit ID --part-of ""\nThey are: ${parts.join(', ')}`)
+    if (parts.length) throw new Error(`Remove what is inside it first, or give that its own card with: ${HUB} edit ID --part-of ""\nThey are: ${parts.join(', ')}`)
     editConfig(CONFIG, ({ apps }) => apps.splice(apps.findIndex(app => app.id === id), 1))
     console.log(`Removed "${id}" from the hub. Its project files were not touched.`)
   },
@@ -228,7 +231,7 @@ const commands = {
   async preview() {
     const id = needId(), what = rest[1], list = await (await api(`/${id}/worktrees`)).json(), name = item => item.version?.branch ?? '?'
     if (!what) return console.log(list.length ? list.map(item => `${name(item).padEnd(40)} ${item.folder}`).join('\n') : `Git knows no other worktrees of "${id}".`)
-    const holds = item => { const path = relative(realpathSync(item.folder), realpathSync(resolve(what))); return !path.startsWith('..') && !isAbsolute(path) }
+    const holds = item => { const path = relative(realpathSync.native(item.folder), realpathSync.native(resolve(what))); return !path.startsWith('..') && !isAbsolute(path) }
     // One worktree can be inside another, so the longest path is the right one.
     const found = list.find(item => name(item) === what) ?? (existsSync(what) ? list.filter(holds).sort((a, b) => b.folder.length - a.folder.length)[0] : null)
     if (!found) throw new Error(`"${what}" is not a worktree of "${id}". See: ${HUB} preview ${id}`)

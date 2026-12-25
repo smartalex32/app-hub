@@ -29,10 +29,10 @@ export async function findWorktrees(app) {
   if (!inGit(folder)) return []
   try {
     const [list, where] = await Promise.all([git(folder, 'worktree', 'list', '--porcelain'), git(folder, 'rev-parse', '--show-toplevel', '--show-prefix')])
-    const [top, inside] = where.split('\n'), own = realpathSync(top)
+    const [top, inside] = where.split('\n'), own = realpathSync.native(top)
     return list.split('\n\n').flatMap(block => {
       const root = /^worktree (.+)$/m.exec(block)?.[1]
-      if (!root || /^bare$/m.test(block) || !existsSync(join(root, '.git')) || realpathSync(root) === own) return []
+      if (!root || /^bare$/m.test(block) || !existsSync(join(root, '.git')) || realpathSync.native(root) === own) return []
       const place = resolve(root, inside)
       return [{ folder: resolve(root), ...app.dir ? { dir: place } : { page: look(app.page)?.isDirectory() ? place : join(place, basename(app.page)) } }]
     })

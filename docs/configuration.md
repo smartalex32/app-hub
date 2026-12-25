@@ -47,11 +47,12 @@ Everything is in `apps.json` in the App Hub folder. Setup creates it, and `hub a
 | `icon` | Found in the project | A picture to use instead |
 | `alwaysOn` | `false` | Start with the hub, never sleep, restart after a crash |
 | `idleMinutes` | `30` | Sleep after this long without use |
-| `partOf` | | The `id` of another app. This one is then a variation in that app's details, without a card of its own. |
+| `partOf` | | The `id` of another app or a list. This one is then shown inside it, without a card of its own. |
+| `list` | `false` | A card that only holds other apps. It has a `name`, and can have a `note`, `icon` and `partOf`, but no `port` or anything to run. |
 
 Changing `name`, `note`, `icon`, `idleMinutes` or `partOf` leaves a running app alone. Any other change stops it, and it starts again when you open it.
 
-An app has either `page`, or `dir` and `run`. Paths can start with `~`. Relative paths start at the App Hub folder.
+An app that is not a list has either `page`, or `dir` and `run`. Paths can start with `~`. Relative paths start at the App Hub folder.
 
 ## The run command
 

@@ -70,10 +70,17 @@ The hub picks a free port on every start and puts it in `{port}` and in the `POR
 | `--note TEXT` | A short line below the name |
 | `--icon IMAGE` | Use this picture instead of the app's own icon |
 | `--always-on` | Starts with the hub, never sleeps, restarts after a crash |
-| `--part-of ID` | Show it inside the details of another app, as a variation, instead of on its own card |
+| `--part-of ID` | Show it inside another app or a list, instead of on its own card |
 | `--idle MINUTES` | Sleep after this long without use. The default is 30. An open live-reload tab counts as use. |
 
 The card shows the app's own icon. The hub reads it from the project's `index.html`, or finds a file with a usual name such as `apple-touch-icon.png`, `favicon.svg` or `public/icon.png`. With no icon it shows the first letter.
+
+To keep related apps together, make a list. Its card opens to show the apps in it.
+
+```sh
+./hub add --name "Board Games" --list
+./hub edit my-app --part-of board-games
+```
 
 To change an app later, use `./hub edit ID` with the same options. It keeps the app's address, so what the app saved in the browser stays. `--note ""` clears an option, and `--no-always-on` lets the app sleep again.
 

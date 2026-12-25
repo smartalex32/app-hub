@@ -17,15 +17,15 @@ const answers = (host, port) => new Promise(done => {
   socket.once('connect', () => end(true)).once('error', () => end(false)).once('timeout', () => end(false))
 })
 
-// One app's process. States: ready (a page, nothing to run), asleep, starting, running, crashed.
+// One app's process. States: ready (a page or a list, nothing to run), asleep, starting, running, crashed.
 export class App {
   constructor(config, { startTimeout = 120_000, onProcess = () => {} } = {}) {
     Object.assign(this, { config, startTimeout, onProcess, log: '', error: null, child: null, target: null, open: 0, turn: 0, booting: null, lastUsed: Date.now(), stoppedByUser: false, crashes: 0 })
-    this.state = config.page ? 'ready' : 'asleep'
+    this.state = config.run ? 'asleep' : 'ready'
   }
 
   start() {
-    if (this.config.page || this.state === 'running') return Promise.resolve()
+    if (!this.config.run || this.state === 'running') return Promise.resolve()
     if (!this.booting) {
       const booting = this.#boot(++this.turn).finally(() => { if (this.booting === booting) this.booting = null })
       this.booting = booting
@@ -92,7 +92,7 @@ export class App {
   // byUser: background requests from a tab that is still open must not start it again.
   async stop({ byUser = false } = {}) {
     clearTimeout(this.retry)
-    if (this.config.page) return
+    if (!this.config.run) return
     this.stoppedByUser = byUser
     this.turn++
     this.booting = null

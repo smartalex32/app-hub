@@ -77,7 +77,11 @@ test('config rejects mistakes and accepts good entries', () => {
   assert.throws(() => parse([server(), server({ id: 'b' })]), /twice/)
   const part = over => server({ id: 'b', port: 9182, partOf: 'srv', ...over })
   assert.equal(parse([part(), server()])[0].partOf, 'srv')
-  for (const apps of [[part()], [part({ partOf: 'b' })], [server(), part(), server({ id: 'c', port: 9183, partOf: 'b' })]]) assert.throws(() => parse(apps), /own card/)
+  assert.throws(() => parse(part()), /no app or list/)
+  for (const apps of [[part({ partOf: 'b' })], [server({ partOf: 'b' }), part()], [server({ partOf: 'c' }), part(), server({ id: 'c', port: 9183, partOf: 'b' }), server({ id: 'd', port: 9184, partOf: 'c' })]]) assert.throws(() => parse(apps), /itself/)
+  const list = { id: 'games', name: 'Games', list: true }
+  assert.equal(parse([server({ partOf: 'games' }), part(), list, { ...list, id: 'more', partOf: 'games' }]).length, 4, 'lists hold apps, and apps in them have variations')
+  for (const over of [{ port: 9184 }, { page: 'x' }, { run: 'x', dir: '.' }]) assert.throws(() => parse({ ...list, ...over }), /is a list/)
 })
 
 test('tailscale plan adds, never replaces others, and removes only its own', () => {
@@ -365,6 +369,24 @@ test('hub edit changes only what was asked and keeps the address', () => {
   assert.deepEqual(first(), { id: 'my-app', name: 'Other', port: 9001, dir, run: 'y {port}' })
 })
 
+test('a list holds apps and runs nothing', async t => {
+  const asked = []
+  const { hub, configPath } = await setup(t, [], { sync: async ports => { asked.push(ports); return new Map() } })
+  writeFileSync(configPath, JSON.stringify({ tailscale: true, apps: [{ id: 'games', name: 'Games', list: true }, server({ partOf: 'games' })] })); await hub.reload(); await hub.tick()
+  const { apps } = JSON.parse((await ask(HUB, '/api/apps')).text)
+  assert.deepEqual(apps.map(x => [x.list, x.partOf, x.state, x.error, x.worktrees]), [[true, undefined, 'ready', null, 0], [undefined, 'games', 'asleep', null, 0]])
+  assert.deepEqual(asked.at(-1), [9181])
+  for (const action of ['start', 'stop']) assert.equal((await ask(HUB, `/api/apps/games/${action}`, { method: 'POST', headers: OURS })).status, 200)
+  assert.equal(JSON.parse((await ask(HUB, '/api/apps/games/worktrees')).text).length, 0)
+
+  const { dir, cli } = copyHub(), saved = () => JSON.parse(readFileSync(join(dir, 'apps.json'), 'utf8')).apps
+  cli(dir, 'add', '--name', 'Board Games', '--note', 'Fun', '--list'); cli(dir, 'add', '--name', 'Go', '--page', join(dir, 'public'), '--part-of', 'board-games')
+  assert.deepEqual(saved(), [{ id: 'board-games', name: 'Board Games', note: 'Fun', list: true }, { id: 'go', name: 'Go', port: 9001, page: join(dir, 'public'), partOf: 'board-games' }])
+  assert.match(cli(dir, 'remove', 'board-games').out, /inside it first[^]*go/)
+  assert.equal(cli(dir, 'edit', 'board-games', '--page', 'public').status, 1)
+  assert.equal(cli(dir, 'edit', 'board-games', '--name', 'Tabletop').out.trim(), 'Changed "board-games".')
+})
+
 test('hub update loads the newest version and sets it up', () => {
   const { dir: origin, cli } = copyHub(), copy = join(mkdtempSync(join(tmpdir(), 'hub-')), 'my copy')
   assert.match(cli(origin, 'update').out, /git clone/)
@@ -384,7 +406,7 @@ test('hub update loads the newest version and sets it up', () => {
 })
 
 test('worktrees of a project open as previews with their own address', async t => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'trees-'))), main = join(base, 'main'), tree = join(base, 'new look'), empty = join(base, 'empty')
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'trees-'))), main = join(base, 'main'), tree = join(base, 'new look'), empty = join(base, 'empty')
   mkdirSync(join(main, 'app/node_modules'), { recursive: true }); mkdirSync(join(main, 'docs'))
   writeFileSync(join(main, 'app/server.cjs'), SERVER); writeFileSync(join(main, 'docs/page.html'), 'main page'); writeFileSync(join(main, '.gitignore'), 'node_modules')
   git(main, 'init', '-q', '-b', 'main')
