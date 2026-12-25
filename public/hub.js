@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id)
 const STATES = { ready: 'Ready', asleep: 'Asleep, starts when opened', starting: 'Starting', running: 'Running', crashed: 'Crashed' }
-const cards = new Map()
-let apps = [], shown = null, system = null, usage = null
+const cards = new Map(), worktrees = new Map()
+let apps = [], shown = null, report = null, system = null, usage = null
 
 // Names and messages are only ever added as text, never as HTML.
 const el = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids); return node }
@@ -11,6 +11,10 @@ const ago = time => {
   const minutes = Math.max(0, Math.floor((Date.now() - time) / 60_000)), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24)
   return days >= 60 ? `${Math.floor(days / 30)} months ago` : days >= 2 ? `${days} days ago` : hours >= 1 ? `${hours} h ago` : minutes >= 1 ? `${minutes} min ago` : 'just now'
 }
+// Apps with a card of their own. The others are variations, inside the details of the app they belong to.
+const mains = () => apps.filter(app => !app.partOf)
+const partsOf = main => apps.filter(app => app.partOf === main.id)
+const DOTS = '<svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor" aria-hidden="true"><path d="M4 8.5L6.5 11 4 13.5 1.5 11zM11 8.5l2.5 2.5-2.5 2.5L8.5 11zM18 8.5l2.5 2.5-2.5 2.5-2.5-2.5z"/></svg>'
 const versionParts = ({ branch, at, changed }, edits = 'edited since') => [branch, at ? ago(at) : 'no commits yet', at && changed && edits].filter(Boolean)
 const RINGS = '<svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="40" stroke-width="2.5" stroke-dasharray="52 10.8"/></svg><svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="35.5" stroke-width="1"/></svg>'
 
@@ -38,8 +42,7 @@ function emblem(app) {
 function makeCard(app) {
   const state = el('p'), version = el('p', { className: 'version' })
   const link = el('a', { href: address(app), textContent: app.name })
-  const more = el('button', { className: 'more', ariaLabel: `${app.name} details`, onclick: () => open(app.id) })
-  more.innerHTML = '<svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor" aria-hidden="true"><path d="M4 8.5L6.5 11 4 13.5 1.5 11zM11 8.5l2.5 2.5-2.5 2.5L8.5 11zM18 8.5l2.5 2.5-2.5 2.5-2.5-2.5z"/></svg>'
+  const more = el('button', { className: 'more', innerHTML: `<span></span>${DOTS}`, onclick: () => open(app.id) })
   const text = el('div', {}, el('h2', {}, link), ...(app.note ? [el('p', { className: 'note', textContent: app.note })] : []), state, version)
   const node = el('article', {}, el('div', { className: 'in' }, emblem(app), text, more))
   link.onclick = event => {
@@ -53,13 +56,13 @@ function makeCard(app) {
     node.style.transform = `rotateY(${((event.clientX - box.x) / box.width - .5) * 7}deg) rotateX(${(.5 - (event.clientY - box.y) / box.height) * 7}deg)`
   }
   node.onpointerleave = () => { node.style.transform = '' }
-  return { node, state, version }
+  return { node, state, version, more }
 }
 const tilts = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)')
 
 // Cards are updated in place, so rings keep turning and focus stays put.
 function drawCards() {
-  const nodes = apps.map((app, i) => {
+  const nodes = mains().map((app, i) => {
     const key = JSON.stringify([app.name, app.note, app.port, app.icon])
     let card = cards.get(app.id)
     if (card?.key !== key) cards.set(app.id, card = { ...makeCard(app), key })
@@ -70,12 +73,17 @@ function drawCards() {
       card.state.className = `state ${mood}`
       card.state.replaceChildren(el('i'), el('span', { textContent: bad ? app.error : STATES[app.state] }))
     }
-    const parts = app.version ? versionParts(app.version) : []
-    if (card.parts !== parts.join()) {
-      card.parts = parts.join()
-      card.version.replaceChildren(...parts.map((text, i) => el('span', { textContent: i < parts.length - 1 ? `${text} · ` : text })))
-      card.version.hidden = !parts.length
+    const facts = app.version ? versionParts(app.version) : []
+    if (card.facts !== facts.join()) {
+      card.facts = facts.join()
+      card.version.replaceChildren(...facts.map((text, i) => el('span', { textContent: i < facts.length - 1 ? `${text} · ` : text })))
+      card.version.hidden = !facts.length
     }
+    const parts = partsOf(app), others = parts.filter(part => !part.worktree).length + app.worktrees
+    const label = `${app.name} details${others ? `, ${others} ${others === 1 ? 'variation' : 'variations'}` : ''}`
+    if (card.more.ariaLabel !== label) card.more.ariaLabel = label
+    setText(card.more.firstChild, others ? String(others) : '')
+    card.more.classList.toggle('crashed', parts.some(part => part.error))
     card.node.style.setProperty('--i', Math.min(i, 8))
     return card.node
   })
@@ -88,7 +96,7 @@ function drawCards() {
 // One piece of the reactor per app, in the same order as the cards.
 function drawReactor() {
   const at = (turn, r) => `${200 + r * Math.sin(turn * 2 * Math.PI)} ${200 - r * Math.cos(turn * 2 * Math.PI)}`
-  const count = Math.max(apps.length, 1), r = 132, gap = count > 1 ? Math.min(.012, .2 / count) : .012
+  const apps = mains(), count = Math.max(apps.length, 1), r = 132, gap = count > 1 ? Math.min(.012, .2 / count) : .012
   const box = $('segments')
   if (box.childElementCount !== count) box.innerHTML = Array.from({ length: count }, (_, i) => `<path d="M${at(i / count + gap, r)}A${r} ${r} 0 ${1 / count - 2 * gap > .5 ? 1 : 0} 1 ${at((i + 1) / count - gap, r)}"/>`).join('')
   const mood = app => app.error ? 'crashed' : app.state
@@ -164,24 +172,60 @@ function drawProblems(problems) {
   $('problems').replaceChildren(...problems.map(text => el('p', { className: 'problem', textContent: text })))
 }
 
+// Variations with a place in apps.json come first, then the worktrees Git knows, the most recently changed on top.
+function drawVariations(app) {
+  const known = worktrees.get(app.id) ?? Array(app.worktrees).fill(null)
+  const rows = [
+    ...partsOf(app).filter(part => !part.worktree).map(part => ({ name: part.name, version: part.version, on: part })),
+    ...known.map(tree => tree ? { name: tree.version?.branch ?? tree.folder.split(/[\\/]/).pop(), version: tree.version, on: apps.find(x => x.id === tree.id), folder: tree.folder, missing: tree.missing } : { name: '' }),
+  ]
+  $('d-variations').hidden = !rows.length
+  const list = $('v-list')
+  while (list.children.length > rows.length) list.lastChild.remove()
+  rows.forEach(({ name, version, on, folder, missing }, i) => {
+    const about = missing ? 'The app is not in this worktree yet' : on?.error ?? (version ? [...versionParts(version).slice(1), version.subject].filter(Boolean).join(' · ') : '')
+    const key = JSON.stringify([app.id, name, about, on?.id, on?.port, on?.state, on?.worktrees, missing])
+    if (list.children[i]?.key === key) return
+    const text = [el('strong', {}, el('i'), el('span', { textContent: name })), el('small', { textContent: about })]
+    const mood = on?.error ? 'crashed' : on?.state ?? 'asleep'
+    const go = on && !missing ? el('a', { className: 'go', href: address(on) }, ...text)
+      : el('button', { className: 'go', disabled: missing || !name, onclick: event => openWorktree(app, folder, event.currentTarget) }, ...text)
+    const row = Object.assign(el('li', { className: mood }, go, ...on ? [el('button', { className: 'more', ariaLabel: `${name} details`, innerHTML: `<span>${on.worktrees || ''}</span>${DOTS}`, onclick: () => open(on.id) })] : []), { key })
+    if (list.children[i]) list.children[i].replaceWith(row); else list.append(row)
+  })
+}
+
+// The hub gives a worktree an address the first time it is opened.
+async function openWorktree(app, folder, button) {
+  const say = text => { button.lastChild.textContent = text }
+  button.disabled = true
+  say('Opening')
+  const reply = await fetch(`/api/apps/${app.id}/preview?folder=${encodeURIComponent(folder)}`, { method: 'POST', headers: { 'x-app-hub': '1' } }).catch(() => null)
+  if (reply?.ok) location.href = address(await reply.json())
+  else { say(await reply?.text() ?? 'The hub is not answering.'); button.disabled = false }
+}
+
 function drawDetails() {
   const app = apps.find(x => x.id === shown)
   if (!app) return $('details').open && $('details').close()
-  $('d-name').textContent = app.name
+  const main = apps.find(x => x.id === app.partOf)
+  $('d-back').hidden = !main
+  if (main) setText($('d-back'), main.name)
+  setText($('d-name'), app.name)
   $('d-state').className = `state ${app.state}`
   $('d-state').replaceChildren(el('i'), STATES[app.state])
   $('d-error').textContent = app.error ?? ''
-  $('d-problem').hidden = !app.error
-  $('d-copy').hidden = !app.report
+  $('d-error').hidden = !app.error
+  drawVariations(app)
   const { version } = app
   const git = !version ? [] : [['Git', versionParts(version, 'uncommitted changes').join(' · ')], ...version.subject ? [['Last commit', version.subject]] : []]
   const since = app.since ? [[app.page ? 'File changed' : 'Started', ago(app.since)]] : []
   const facts = app.page ? [['Address', address(app)], ['File', app.page]]
     : [['Address', address(app)], ['Folder', app.dir], ['Command', app.run], ['Sleeps', app.alwaysOn ? 'Never, always on' : `After ${app.idleMinutes} minutes without use`]]
   $('d-facts').replaceChildren(...[...facts, ...since, ...git].flatMap(([name, value]) => [el('dt', { textContent: name }), el('dd', { textContent: value })]))
-  $('d-buttons').hidden = $('d-output').hidden = !!app.page
+  $('d-output').hidden = !!app.page
   const up = ['running', 'starting'].includes(app.state)
-  for (const button of $('d-buttons').children) button.hidden = (button.dataset.do === 'start') === up
+  for (const button of $('d-buttons').children) if (button !== $('d-copy')) button.hidden = !!app.page || (button.dataset.do === 'start') === up
 }
 
 async function refresh() {
@@ -190,7 +234,15 @@ async function refresh() {
     apps = data.apps; system = data.system
     drawProblems(data.problems); drawCards(); drawReactor(); drawSystem(); drawDetails(); drawUsage(); loadUsage()
     const app = apps.find(x => x.id === shown)
-    if (app && !app.page) {
+    if (!app) return
+    // Read ahead, because a phone only lets a page copy text at the moment of the tap.
+    const text = await (await fetch(`/api/apps/${app.id}/report`)).text()
+    if (shown === app.id) report = text
+    if (app.worktrees) {
+      worktrees.set(app.id, await (await fetch(`/api/apps/${app.id}/worktrees`)).json())
+      if (shown === app.id) drawVariations(app)
+    }
+    if (!app.page) {
       const text = await (await fetch(`/api/apps/${app.id}/log`)).text() || 'Nothing yet.'
       const log = $('d-log'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40
       if (shown === app.id && log.textContent !== text) { log.textContent = text; if (atEnd) log.scrollTop = log.scrollHeight }
@@ -208,19 +260,29 @@ $('reload').onclick = async () => {
 }
 
 async function copyReport() {
+  if (!report) return
   const button = $('d-copy')
-  const copied = await navigator.clipboard.writeText(apps.find(app => app.id === shown).report).then(() => true, () => false)
+  const copied = await navigator.clipboard.writeText(report).then(() => true, () => false)
   button.textContent = copied ? 'Copied' : 'Could not copy'
   clearTimeout(copyReport.timer)
   copyReport.timer = setTimeout(() => { button.textContent = 'Copy for agent' }, 2000)
 }
 
-function open(id) { shown = id; $('d-log').textContent = ''; drawDetails(); $('details').showModal(); refresh() }
+function open(id) {
+  shown = id
+  report = null
+  $('d-log').textContent = ''
+  drawDetails()
+  if (!$('details').open) $('details').showModal()
+  $('details').scrollTop = 0
+  refresh()
+}
 $('details').onclose = () => { shown = null }
 $('details').onclick = async event => {
   if (event.target === $('details')) return $('details').close()
   const what = event.target.closest('[data-do]')?.dataset.do
   if (what === 'close') return $('details').close()
+  if (what === 'back') return open(apps.find(app => app.id === shown).partOf)
   if (what === 'copy') return copyReport()
   if (what) { await fetch(`/api/apps/${shown}/${what}`, { method: 'POST', headers: { 'x-app-hub': '1' } }).catch(() => {}); refresh() }
 }

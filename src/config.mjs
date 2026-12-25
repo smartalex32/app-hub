@@ -6,7 +6,7 @@ const HUB_PORT = 9000
 export const FIRST_PORT = 9001
 export const LAST_PORT = 9199
 
-const FIELDS = ['id', 'name', 'note', 'port', 'icon', 'page', 'dir', 'run', 'alwaysOn', 'idleMinutes']
+const FIELDS = ['id', 'name', 'note', 'port', 'icon', 'page', 'dir', 'run', 'alwaysOn', 'idleMinutes', 'partOf']
 
 export const slug = name => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
@@ -21,6 +21,7 @@ export function parseConfig(text, base) {
   if (typeof tailscale !== 'boolean') throw new Error('"tailscale" must be true or false')
   if (!Number.isInteger(port) || port < 1024 || port > 65535 || (port >= FIRST_PORT && port <= LAST_PORT)) throw new Error(`"port" must be 1024 to 65535, but not ${FIRST_PORT} to ${LAST_PORT}, which are for apps`)
   const ids = new Set(), ports = new Set()
+  const mains = new Set(apps.filter(raw => raw && !raw.partOf).map(raw => raw.id))
   return { port, tailscale, apps: apps.map(raw => {
     const who = raw?.name || raw?.id || 'An app'
     const fail = message => { throw new Error(`${who}: ${message}`) }
@@ -34,6 +35,7 @@ export function parseConfig(text, base) {
     if (!raw.page === !raw.run) fail('needs either "page", or "dir" and "run"')
     if (raw.run && !raw.dir) fail('needs "dir", the folder to run in')
     if (raw.idleMinutes != null && !(raw.idleMinutes > 0)) fail('idleMinutes must be above 0')
+    if (raw.partOf && !mains.has(raw.partOf)) fail(`"partOf" must be the id of an app that has its own card, not "${raw.partOf}"`)
     ids.add(raw.id); ports.add(raw.port)
     const app = { idleMinutes: 30, alwaysOn: false, note: '', ...raw }
     for (const key of ['page', 'dir', 'icon']) if (app[key]) app[key] = expand(app[key], base)

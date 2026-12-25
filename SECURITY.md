@@ -4,7 +4,7 @@ App Hub starts programs on your computer, so this is what protects it:
 
 - The hub and its apps' addresses listen on `127.0.0.1` only. Other computers cannot connect directly.
 - With `hub tailscale on`, Tailscale Serve lets in devices that can reach this computer in your Tailscale network. The hub never uses Tailscale Funnel, which would make it public.
-- Commands come only from `apps.json` on this computer. The web page can start, stop and restart apps, but it cannot add or change them.
+- Commands come only from `apps.json` on this computer. The web page can start, stop and restart apps, but it cannot add or change them. It can also open a Git worktree of an app, which runs the app's own command in that copy. The hub accepts only worktrees that Git lists for the project.
 - Requests with an unknown `Host` are refused, and buttons need a header that other websites cannot send. This stops a website you visit from controlling the hub.
 - Icons from projects are served so that they cannot run scripts on the hub's address.
 

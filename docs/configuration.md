@@ -47,8 +47,9 @@ Everything is in `apps.json` in the App Hub folder. Setup creates it, and `hub a
 | `icon` | Found in the project | A picture to use instead |
 | `alwaysOn` | `false` | Start with the hub, never sleep, restart after a crash |
 | `idleMinutes` | `30` | Sleep after this long without use |
+| `partOf` | | The `id` of another app. This one is then a variation in that app's details, without a card of its own. |
 
-Changing `name`, `note`, `icon` or `idleMinutes` leaves a running app alone. Any other change stops it, and it starts again when you open it.
+Changing `name`, `note`, `icon`, `idleMinutes` or `partOf` leaves a running app alone. Any other change stops it, and it starts again when you open it.
 
 An app has either `page`, or `dir` and `run`. Paths can start with `~`. Relative paths start at the App Hub folder.
 
@@ -57,6 +58,12 @@ An app has either `page`, or `dir` and `run`. Paths can start with `~`. Relative
 The command runs in `/bin/sh` on macOS and Linux, and in `cmd.exe` on Windows. The hub replaces `{port}` with a free port and also sets the `PORT` variable. It is not the port in the app's address: the hub listens there and passes everything on, including websockets, so live reload works.
 
 Requests reach the app with `localhost` as the address, because dev servers often refuse others. The address the browser used is in the `x-forwarded-host` header.
+
+## Worktrees
+
+Git worktrees are not in `apps.json`. The hub asks Git for them, and gives one an address when you first open it, counting down from port 9199. It remembers these addresses in `.state/previews.json`. A worktree uses the settings of its app, except `alwaysOn`: it always sleeps when idle.
+
+The hub uses the same place inside the worktree that `dir` or `page` has in the project. If `run` contains the full path of the project, it still points there, so use paths relative to `dir`.
 
 ## What starts at login
 

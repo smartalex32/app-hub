@@ -74,8 +74,16 @@ main{margin-top:26px;perspective:1100px}
 .state i{flex:none;margin-left:3px;width:9px;height:9px;transform:rotate(45deg);border:2px solid currentColor}
 .state.running,.state.ready{color:var(--holo)}.state.starting{color:var(--gold)}.state.crashed,p.crashed{color:var(--red)}
 .state.running i,.state.ready i,.state.starting i,.state.crashed i{background:currentColor}
-.more,.x,#reload{position:relative;z-index:1;width:44px;padding:0;border:0;border-image:none;background:none;color:var(--soft);display:grid;place-items:center}
-.more{position:absolute;top:-20px;right:-18px}
+.more,.x,#reload{flex:none;position:relative;z-index:1;width:44px;padding:0;border:0;border-image:none;background:none;color:var(--soft);display:grid;place-items:center}
+.card .more{position:absolute;top:-20px;right:-18px}
+/* How many variations an app has, beside the dots. */
+.more{width:auto;min-width:44px;grid-auto-flow:column;gap:5px;padding:0 11px}.more span:not(:empty){min-width:20px;padding:2px 5px;font-size:13px;line-height:16px;color:var(--ink);background:#5fdcff33;clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px)}.more.crashed span{color:#030b12;background:var(--red)}.more span:empty{display:none}
+.card:has(.more span:not(:empty)) h2{padding-right:62px}
+#d-variations li{display:flex;align-items:center;border-top:1px solid #5fdcff2b}#d-variations ul{list-style:none;margin:8px 0 0;padding:0;border-bottom:1px solid #5fdcff2b}
+.go{flex:1;min-width:0;height:62px;display:grid;grid-template-columns:minmax(0,1fr);align-content:center;line-height:1.35;gap:2px;padding:0;border:0;border-image:none;color:inherit;text-align:left;text-decoration:none;touch-action:manipulation}.go:disabled{cursor:default;opacity:.6}
+.go strong{display:flex;align-items:center;gap:10px;font-weight:600}.go strong span,.go small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.go small{padding-left:22px;font-size:14px;font-weight:400;color:var(--soft)}
+.go i{flex:none;width:9px;height:9px;margin-left:3px;transform:rotate(45deg);border:2px solid var(--soft)}.running .go i,.ready .go i{border-color:var(--holo);background:var(--holo)}.starting .go i{border-color:var(--gold);background:var(--gold)}.crashed .go i{border-color:var(--red);background:var(--red)}.crashed .go small{color:var(--red)}
+#d-back{min-height:44px;margin:-12px 0 0;padding:0 8px 0 0;border:0;border-image:none;color:var(--holo);text-align:left}#d-back::before{content:"";display:inline-block;width:8px;height:8px;margin:0 8px 1px 3px;border:solid;border-width:0 0 2px 2px;transform:rotate(45deg)}
 /* Only in the Home Screen app, which has no browser reload button. */
 #reload{position:absolute;top:-8px;right:-11px}#reload.busy svg{animation:turn .8s linear infinite}
 @media not all and (display-mode:standalone){#reload{display:none}}
@@ -90,7 +98,7 @@ button{font:600 16px/1.2 Chakra,system-ui,sans-serif;color:var(--ink);cursor:poi
 button:active{transform:scale(.96);border-image-source:var(--frame-hot)}
 .card:active:not(:has(button:active)){border-image-source:var(--frame-hot)}
 :focus-visible{outline:2px solid #fff;outline-offset:3px}.card a:focus-visible{outline:0}.card a:focus-visible::after{outline:2px solid #fff;outline-offset:2px}
-@media(hover:hover) and (pointer:fine){.card:hover:not(.bad),button:hover{border-image-source:var(--frame-hot)}.more:hover,.x:hover,#reload:hover{color:var(--ink)}}
+@media(hover:hover) and (pointer:fine){.card:hover:not(.bad),button:hover{border-image-source:var(--frame-hot)}.more:hover,.x:hover,#reload:hover,#d-back:hover{color:var(--ink)}.go:hover:not(:disabled) strong{text-shadow:0 0 14px #5fdcff}}
 
 .problem,.empty{border:24px solid transparent;border-image:var(--frame-bad) 24 fill;margin-bottom:16px;overflow-wrap:anywhere}.empty{border-image-source:var(--frame)}
 code,pre{font:13px/1.55 ui-monospace,Menlo,monospace}
@@ -99,8 +107,8 @@ dialog{width:min(700px,calc(100vw - 20px));max-height:calc(100dvh - 32px);overfl
 dialog[open]{opacity:1;transform:none}@starting-style{dialog[open]{opacity:0;transform:scale(.96)}}
 dialog::backdrop{background:#01060ad9}
 .stack{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}.row{display:flex;gap:10px;flex-wrap:wrap}
-.dhead{display:flex;justify-content:space-between;gap:12px}.dhead h2{font-size:23px;line-height:1.2;overflow-wrap:anywhere}.x{margin:-10px 0 0;flex:none;justify-items:end}
-#d-problem{display:grid;gap:12px;justify-items:start;overflow-wrap:anywhere}
+.dhead{display:flex;justify-content:space-between;gap:12px}.dhead h2{font-size:23px;line-height:1.2;overflow-wrap:anywhere}.x{margin:-10px 0 0;align-self:start;justify-items:end}.x:focus-visible{outline-offset:-2px}
+#d-error{overflow-wrap:anywhere}
 #d-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 16px;font-size:15px}#d-facts dd{overflow-wrap:anywhere}#d-facts dt{font-size:15px}
 #usage{width:min(520px,calc(100vw - 20px))}#u-now{color:var(--tone);margin-top:4px}
 /* Keeps its size while the first measurement runs. */

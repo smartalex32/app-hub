@@ -7,6 +7,7 @@ A home page for the web apps you are building, on your own computer. Every app g
 - **One place for every project.** No more remembering which folder, command and port.
 - **Starts and stops by itself.** Dev servers run only while you use them.
 - **Shows which version you are looking at.** Each card has the project's Git branch and the time of its last commit.
+- **Opens every branch.** Git worktrees of a project are inside its card, so you can try an agent's work before you merge it.
 - **Works on your phone too**, if you want, through your private [Tailscale](https://tailscale.com) network.
 - **Small.** Plain Node.js with no dependencies and no build step, on macOS, Windows and Linux.
 
@@ -69,6 +70,7 @@ The hub picks a free port on every start and puts it in `{port}` and in the `POR
 | `--note TEXT` | A short line below the name |
 | `--icon IMAGE` | Use this picture instead of the app's own icon |
 | `--always-on` | Starts with the hub, never sleeps, restarts after a crash |
+| `--part-of ID` | Show it inside the details of another app, as a variation, instead of on its own card |
 | `--idle MINUTES` | Sleep after this long without use. The default is 30. An open live-reload tab counts as use. |
 
 The card shows the app's own icon. The hub reads it from the project's `index.html`, or finds a file with a usual name such as `apple-touch-icon.png`, `favicon.svg` or `public/icon.png`. With no icon it shows the first letter.
@@ -78,6 +80,21 @@ To change an app later, use `./hub edit ID` with the same options. It keeps the 
 ```sh
 ./hub edit my-app --name "Better Name" --idle 60
 ```
+
+## Try a branch before you merge it
+
+Coding agents often work in a [Git worktree](https://git-scm.com/docs/git-worktree), a second copy of the project on its own branch. The hub finds these by itself. The number on a card says how many variations an app has. Open the card's details to see them, and choose one to open it.
+
+A worktree runs the app's own command inside that copy. It gets its own address, so it does not touch what the app saved in your browser. It leaves the hub when the worktree is removed. Install its dependencies first if the app needs any, because the hub does not do that.
+
+From the command line:
+
+```sh
+./hub preview my-app                  # list the worktrees
+./hub preview my-app new-search       # open one, by branch or folder, and show its address
+```
+
+For a variation that should stay, such as a second page or another copy of the project, use `./hub add` with `--part-of my-app`.
 
 ## Open it from your phone
 
@@ -95,6 +112,7 @@ Everyone and everything that can reach this computer in your Tailscale network c
 | `./hub doctor` | Check the setup and say how to fix it |
 | `./hub start ID`, `stop ID`, `restart ID` | Control one app |
 | `./hub log ID` | What an app printed since its last start |
+| `./hub preview ID` | List an app's Git worktrees, or open one |
 | `./hub edit ID` | Change an app and keep its address |
 | `./hub remove ID` | Take an app off the hub. Its files stay. |
 | `./hub tailscale on`, `off` | Open the hub from your other devices, or stop that |
@@ -114,7 +132,7 @@ To update, run `./hub update`. It keeps your settings and stops running apps, wh
 
 **The home page.** The ring has one segment per app, in card order: bright means open or ready, dim is asleep, gold is starting, red has a problem. "Edited since" on a card means the project has changes that are not committed. The outer arcs show the computer's CPU on the left and memory on the right. They turn gold and then red when it gets busy. Click CPU or Memory for the programs using the most.
 
-**When an app breaks.** The app's page and its details have a **Copy for agent** button. It copies the error, folder, command, Git state and last output, ready to paste into a coding agent. Look through it before you share it with anyone else, because apps can print private things.
+**Telling an agent about an app.** An app's details have a **Copy for agent** button, and so does the page you see when an app cannot start. It copies the error if there is one, folder, command, Git state and last output, ready to paste into a coding agent. Look through it before you share it with anyone else, because apps can print private things.
 
 Something not working? Run `./hub doctor`, then look in [docs/troubleshooting.md](docs/troubleshooting.md).
 

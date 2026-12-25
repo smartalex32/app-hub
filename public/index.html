@@ -35,10 +35,11 @@
 </div>
 <div id="lines" aria-hidden="true"></div>
 <dialog id="details" aria-labelledby="d-name"><div class="stack">
-  <div class="dhead"><div><h2 id="d-name"></h2><p id="d-state" class="state"></p></div><button data-do="close" class="x" aria-label="Close"><svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3l12 12M15 3L3 15"/></svg></button></div>
-  <div id="d-problem"><p id="d-error" class="crashed"></p><button data-do="copy" id="d-copy">Copy for agent</button></div>
+  <div class="dhead"><div><button data-do="back" id="d-back"></button><h2 id="d-name"></h2><p id="d-state" class="state"></p></div><button data-do="close" class="x" aria-label="Close"><svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3l12 12M15 3L3 15"/></svg></button></div>
+  <p id="d-error" class="crashed"></p>
+  <div id="d-variations"><p class="label" id="v-label">Variations</p><ul id="v-list" aria-labelledby="v-label"></ul></div>
   <dl id="d-facts"></dl>
-  <div class="row" id="d-buttons"><button data-do="start">Start</button><button data-do="restart">Restart</button><button data-do="stop">Stop</button></div>
+  <div class="row" id="d-buttons"><button data-do="start">Start</button><button data-do="restart">Restart</button><button data-do="stop">Stop</button><button data-do="copy" id="d-copy">Copy for agent</button></div>
   <div id="d-output"><p class="label">Output since the last start</p><pre id="d-log" tabindex="0"></pre></div>
 </div></dialog>
 <dialog id="usage" aria-labelledby="u-name"><div class="stack">

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import net from 'node:net'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -27,6 +27,8 @@ const HELP = `App Hub
   hub add --name NAME --page PATH           add an HTML file or a built folder
   hub add --name NAME --dir PATH --run CMD  add an app with a server. CMD must use {port}, or the app must read PORT
       optional: --note TEXT  --icon IMAGE  --always-on  --idle MINUTES
+                --part-of ID                show it inside another app's details, as a variation
+  hub preview ID [FOLDER or BRANCH]         open a Git worktree of an app at its own address, or list them
   hub edit ID [the same options as add]     change an app and keep its address. "" clears an option
       also: --no-always-on
   hub remove ID
@@ -46,18 +48,21 @@ const api = async (path, method = 'GET') => {
   if (!reply.ok) throw new Error(await reply.text())
   return reply
 }
-const APP_OPTIONS = { name: 'string', note: 'string', page: 'string', dir: 'string', run: 'string', icon: 'string', 'always-on': 'boolean', idle: 'string' }
+const APP_OPTIONS = { name: 'string', note: 'string', page: 'string', dir: 'string', run: 'string', icon: 'string', 'always-on': 'boolean', idle: 'string', 'part-of': 'string' }
 // Turns the options of add and edit into settings for apps.json.
 function appSettings(v) {
   for (const key of ['page', 'dir', 'icon']) if (v[key]) { v[key] = resolve(v[key]); if (!existsSync(v[key])) throw new Error(`${v[key]} does not exist`) }
   if (v.idle && !(v.idle > 0)) throw new Error('--idle must be a number of minutes above 0')
   if (v.run && !/\{port\}|\$\{?PORT\b|%PORT%/.test(v.run)) console.warn('Note: the command does not mention {port}, so the app itself must read the PORT variable.')
-  return { name: v.name, note: v.note, icon: v.icon, page: v.page, dir: v.dir, run: v.run, alwaysOn: v['always-on'], idleMinutes: v.idle && Number(v.idle) }
+  return { name: v.name, note: v.note, icon: v.icon, page: v.page, dir: v.dir, run: v.run, alwaysOn: v['always-on'], idleMinutes: v.idle && Number(v.idle), partOf: v['part-of'] }
 }
-const needId = () => {
-  if (!settings().apps.some(app => app.id === rest[0])) throw new Error(`No app with the id "${rest[0] ?? ''}". See: ${HUB} list`)
+const needId = (apps = settings().apps) => {
+  if (!apps.some(app => app.id === rest[0])) throw new Error(`No app with the id "${rest[0] ?? ''}". See: ${HUB} list`)
   return rest[0]
 }
+
+// Also knows the previews, which are not in apps.json.
+const needRunnable = async () => needId((await (await api('')).json()).apps)
 
 // Gives a function that turns a port into the address to open.
 async function addresses() {
@@ -174,7 +179,11 @@ const commands = {
   async list() {
     const { apps, problems } = await (await api('')).json(), address = await addresses()
     console.log(`${'hub'.padEnd(24)} ${'running'.padEnd(9)} ${address()}`)
-    for (const app of apps) console.log(`${app.id.padEnd(24)} ${app.state.padEnd(9)} ${address(app.port)}${app.error ? `  ${app.error}` : ''}`)
+    const show = (app, indent = '') => {
+      console.log(`${`${indent}${app.id}`.padEnd(24)} ${app.state.padEnd(9)} ${address(app.port)}${app.worktree ? `  ${app.name}` : ''}${app.error ? `  ${app.error}` : ''}`)
+      for (const part of apps.filter(other => other.partOf === app.id)) show(part, `${indent}  `)
+    }
+    for (const app of apps) if (!app.partOf) show(app)
     for (const problem of problems) console.log(`Problem: ${problem}`)
   },
 
@@ -210,15 +219,27 @@ const commands = {
   },
 
   async remove() {
-    const id = needId()
+    const id = needId(), parts = settings().apps.filter(app => app.partOf === id).map(app => app.id)
+    if (parts.length) throw new Error(`Remove its variations first, or give them their own card with: ${HUB} edit ID --part-of ""\nThey are: ${parts.join(', ')}`)
     editConfig(CONFIG, ({ apps }) => apps.splice(apps.findIndex(app => app.id === id), 1))
     console.log(`Removed "${id}" from the hub. Its project files were not touched.`)
   },
 
-  async log() { process.stdout.write(await (await api(`/${needId()}/log`)).text()) },
-  async start() { await api(`/${needId()}/start`, 'POST') },
-  async stop() { await api(`/${needId()}/stop`, 'POST') },
-  async restart() { await api(`/${needId()}/restart`, 'POST') },
+  async preview() {
+    const id = needId(), what = rest[1], list = await (await api(`/${id}/worktrees`)).json(), name = item => item.version?.branch ?? '?'
+    if (!what) return console.log(list.length ? list.map(item => `${name(item).padEnd(40)} ${item.folder}`).join('\n') : `Git knows no other worktrees of "${id}".`)
+    const holds = item => { const path = relative(realpathSync(item.folder), realpathSync(resolve(what))); return !path.startsWith('..') && !isAbsolute(path) }
+    // One worktree can be inside another, so the longest path is the right one.
+    const found = list.find(item => name(item) === what) ?? (existsSync(what) ? list.filter(holds).sort((a, b) => b.folder.length - a.folder.length)[0] : null)
+    if (!found) throw new Error(`"${what}" is not a worktree of "${id}". See: ${HUB} preview ${id}`)
+    const preview = await (await api(`/${id}/preview?folder=${encodeURIComponent(found.folder)}`, 'POST')).json()
+    console.log(`${name(found)}: ${(await addresses())(preview.port)}\nIts id is ${preview.id}. It leaves the hub when the worktree is removed.`)
+  },
+
+  async log() { process.stdout.write(await (await api(`/${await needRunnable()}/log`)).text()) },
+  async start() { await api(`/${await needRunnable()}/start`, 'POST') },
+  async stop() { await api(`/${await needRunnable()}/stop`, 'POST') },
+  async restart() { await api(`/${await needRunnable()}/restart`, 'POST') },
 
   async tailscale() {
     if (rest[0] === 'on') { await tailscaleOn(); console.log(`On. Open your hub: ${(await addresses())()}`) }

@@ -1,6 +1,6 @@
-import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { folderOf } from './config.mjs'
+import { existsSync, realpathSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
+import { folderOf, look } from './config.mjs'
 import { run } from './platform.mjs'
 
 const inGit = folder => existsSync(join(folder, '.git')) || (dirname(folder) !== folder && inGit(dirname(folder)))
@@ -21,4 +21,20 @@ export async function findVersion(app) {
     const branch = head('head')
     return { branch: branch === '(detached)' ? head('oid').slice(0, 7) : branch, changed: lines.some(line => !line.startsWith('#')), at: time ? time * 1000 : null, subject: subject ?? '' }
   } catch { return null }
+}
+
+// Other copies of an app's project that Git knows about, each with where the app is in it: [{ folder, dir or page }].
+export async function findWorktrees(app) {
+  const folder = folderOf(app)
+  if (!inGit(folder)) return []
+  try {
+    const [list, where] = await Promise.all([git(folder, 'worktree', 'list', '--porcelain'), git(folder, 'rev-parse', '--show-toplevel', '--show-prefix')])
+    const [top, inside] = where.split('\n'), own = realpathSync(top)
+    return list.split('\n\n').flatMap(block => {
+      const root = /^worktree (.+)$/m.exec(block)?.[1]
+      if (!root || /^bare$/m.test(block) || !existsSync(join(root, '.git')) || realpathSync(root) === own) return []
+      const place = resolve(root, inside)
+      return [{ folder: resolve(root), ...app.dir ? { dir: place } : { page: look(app.page)?.isDirectory() ? place : join(place, basename(app.page)) } }]
+    })
+  } catch { return [] }
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import http from 'node:http'
 import net from 'node:net'
-import { chmodSync, cpSync, mkdtempSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, utimesSync } from 'node:fs'
+import { chmodSync, cpSync, mkdtempSync, realpathSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,7 +14,7 @@ import { processStart, spawnShell } from '../src/platform.mjs'
 import { parseStat, parseTop } from '../src/processes.mjs'
 import { biggest, group, level, nameOf, parseMemory } from '../src/system.mjs'
 import { plan } from '../src/tailscale.mjs'
-import { findVersion } from '../src/version.mjs'
+import { findVersion, findWorktrees } from '../src/version.mjs'
 
 const HUB = 9180
 const sleep = ms => new Promise(done => setTimeout(done, ms))
@@ -51,7 +51,7 @@ async function setup(t, apps, options = {}) {
   writeFileSync(join(dir, 'outside.txt'), 'secret'); symlinkSync(join(dir, 'outside.txt'), join(dir, 'site/link.txt')); symlinkSync(join(dir, 'site/.env'), join(dir, 'site/hidden.txt'))
   const configPath = join(dir, 'apps.json'), save = list => writeFileSync(configPath, JSON.stringify({ apps: list }))
   save(apps)
-  const make = () => createHub({ configPath, statePath: join(dir, 'state/pids.json'), port: HUB, startTimeout: 5000, ...options })
+  const make = () => createHub({ configPath, statePath: join(dir, 'state/pids.json'), port: HUB, startTimeout: 5000, lastPort: 9183, ...options })
   const hub = await make()
   t.after(() => hub.close())
   return { hub, dir, save, make, configPath, state: id => hub.apps.get(id).app }
@@ -75,6 +75,9 @@ test('config rejects mistakes and accepts good entries', () => {
   assert.deepEqual(parseConfig('{"apps":[]}', '/base'), { port: 9000, tailscale: false, apps: [] })
   assert.throws(() => parse([server(), server({ port: 9182 })]), /twice/)
   assert.throws(() => parse([server(), server({ id: 'b' })]), /twice/)
+  const part = over => server({ id: 'b', port: 9182, partOf: 'srv', ...over })
+  assert.equal(parse([part(), server()])[0].partOf, 'srv')
+  for (const apps of [[part()], [part({ partOf: 'b' })], [server(), part(), server({ id: 'c', port: 9183, partOf: 'b' })]]) assert.throws(() => parse(apps), /own card/)
 })
 
 test('tailscale plan adds, never replaces others, and removes only its own', () => {
@@ -310,7 +313,7 @@ test('says which version of a project you are looking at', async t => {
   const [app] = JSON.parse((await ask(HUB, '/api/apps')).text).apps
   assert.equal(app.version.subject, 'First "try"', 'the first answer already has it')
   assert.ok(Math.abs(Date.now() - app.since) < 60_000)
-  assert.equal(app.report, null)
+  assert.match((await ask(HUB, '/api/apps/one/report')).text, /^This is about One, [^]*First "try"/)
 })
 
 test('a project the hub may not read is a problem, not a crash', { skip: process.platform === 'win32' || process.getuid() === 0 }, async t => {
@@ -327,9 +330,9 @@ test('a problem comes with a report for an agent', async t => {
   await ask(9181, '/', { headers: OPEN })
   const report = await until(async () => JSON.parse((await ask(9181, '/__hub/status')).text).report)
   for (const part of ['Srv has a problem', 'code 4', 'Command: node -e', 'restart srv', 'Last output:\nbroken thing']) assert.ok(report.includes(part), `${part} in ${report}`)
-  const { apps } = JSON.parse((await ask(HUB, '/api/apps')).text)
-  assert.equal(apps[0].report, report)
-  assert.match(apps[1].report, /does not exist[^]*Page: /)
+  assert.equal((await ask(HUB, '/api/apps/srv/report')).text, report)
+  assert.match((await ask(HUB, '/api/apps/gone/report')).text, /does not exist[^]*Page: /)
+  assert.equal((await ask(HUB, '/api/apps/nope/report')).status, 404)
 })
 
 test('a new name or note does not stop a running app', async t => {
@@ -378,4 +381,59 @@ test('hub update loads the newest version and sets it up', () => {
   const refused = cli(copy, 'update')
   assert.equal(refused.status, 1); assert.match(refused.out, /nothing changed/)
   assert.equal(readFileSync(join(copy, 'setup.sh'), 'utf8'), 'mine')
+})
+
+test('worktrees of a project open as previews with their own address', async t => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'trees-'))), main = join(base, 'main'), tree = join(base, 'new look'), empty = join(base, 'empty')
+  mkdirSync(join(main, 'app/node_modules'), { recursive: true }); mkdirSync(join(main, 'docs'))
+  writeFileSync(join(main, 'app/server.cjs'), SERVER); writeFileSync(join(main, 'docs/page.html'), 'main page'); writeFileSync(join(main, '.gitignore'), 'node_modules')
+  git(main, 'init', '-q', '-b', 'main')
+  git(main, 'add', '.gitignore'); git(main, 'commit', '-qm', 'Empty'); git(main, 'worktree', 'add', '-q', '-b', 'early', empty)
+  git(main, 'add', '.'); git(main, 'commit', '-qm', 'App'); git(main, 'worktree', 'add', '-q', '-b', 'feature/new', tree)
+  writeFileSync(join(tree, 'docs/page.html'), 'new page')
+  assert.deepEqual((await findWorktrees({ dir: join(main, 'app') })).map(x => x.dir).sort(), [join(empty, 'app'), join(tree, 'app')])
+  assert.deepEqual((await findWorktrees({ page: join(tree, 'docs/page.html') })).map(x => x.page).sort(), [join(empty, 'docs/page.html'), join(main, 'docs/page.html')])
+  assert.deepEqual(await findWorktrees({ dir: base }), [])
+
+  const asked = [], page = { id: 'one', name: 'One', port: 9181, page: join(main, 'docs/page.html') }, app = { ...server(), port: 9182, dir: join(main, 'app') }
+  const { hub, make, save, configPath } = await setup(t, [page, app], { sync: async ports => { asked.push(ports); return new Map() } })
+  writeFileSync(configPath, JSON.stringify({ tailscale: true, apps: [page, app] })); await hub.reload()
+  const get = async path => JSON.parse((await ask(HUB, `/api/apps${path}`)).text)
+  assert.deepEqual((await get('')).apps.map(x => x.worktrees), [2, 2])
+  const list = await get('/one/worktrees'), found = list.find(x => x.version.branch === 'feature/new')
+  assert.deepEqual([found.folder, found.missing, found.id, found.version.changed], [tree, false, null, true])
+  assert.equal(list.find(x => x.version.branch === 'early').missing, true)
+
+  const preview = (id, folder, headers = OURS) => ask(HUB, `/api/apps/${id}/preview?folder=${encodeURIComponent(folder)}`, { method: 'POST', headers })
+  assert.equal((await preview('one', tree, {})).status, 403, 'other websites cannot open one')
+  for (const folder of [base, main, empty, '/', join(tree, '..', 'main')]) assert.equal((await preview('one', folder)).status, 409, `${folder} is refused`)
+  const opened = JSON.parse((await preview('one', tree)).text)
+  assert.deepEqual([opened.id, opened.port, opened.partOf, opened.name], ['one--9183', 9183, 'one', 'feature/new'])
+  assert.deepEqual(asked.at(-1), [9181, 9182, 9183], 'other devices get its address too')
+  assert.equal((await ask(9183)).text, 'new page'); assert.equal((await ask(9181)).text, 'main page')
+  assert.equal(JSON.parse((await preview('one', tree)).text).port, 9183, 'the same address every time')
+  assert.equal((await get('/one/worktrees')).find(x => x.folder === tree).id, 'one--9183')
+  assert.match((await ask(HUB, '/api/apps/one--9183/report')).text, /One \(feature\/new\)[^]*Worktree: /)
+
+  await hub.close()
+  const again = await make()
+  t.after(() => again.close())
+  assert.equal((await ask(9183)).text, 'new page', 'still there after a restart')
+  git(main, 'worktree', 'remove', '--force', tree); await again.tick()
+  await assert.rejects(ask(9183)); assert.equal((await get('')).apps.length, 2)
+
+  // A variation has worktrees of its own, one level further in.
+  git(main, 'worktree', 'add', '-q', tree, 'feature/new')
+  save([app, { ...page, partOf: 'srv' }]); await again.reload()
+  assert.equal(JSON.parse((await preview('one', tree)).text).partOf, 'one')
+  assert.deepEqual((await get('')).apps.map(x => x.partOf), [undefined, 'srv', 'one'])
+
+  // A server runs its own command in the worktree, and says so when only its dependencies are missing.
+  save([app]); await again.reload()
+  const { port, id } = JSON.parse((await preview('srv', tree)).text)
+  assert.equal(JSON.parse((await ask(port)).text).url, '/')
+  writeFileSync(join(tree, 'app/server.cjs'), 'process.exit(1)')
+  await ask(HUB, `/api/apps/${id}/restart`, { method: 'POST', headers: OURS })
+  assert.match(await until(async () => (await get('')).apps[1].error), /dependencies are not installed/)
+  await ask(HUB, `/api/apps/${id}/stop`, { method: 'POST', headers: OURS })
 })

@@ -31,7 +31,8 @@ Node.js 22 or later is all you need.
 | `src/proxy.mjs`, `src/files.mjs` | Pass requests to an app, or serve a page |
 | `src/config.mjs` | Reads and checks `apps.json` |
 | `src/icon.mjs` | Finds an app's icon |
-| `src/version.mjs`, `src/report.mjs` | What Git says about a project, and the text to copy for an agent |
+| `src/version.mjs`, `src/previews.mjs` | What Git says about a project, and its worktrees that were opened |
+| `src/report.mjs` | The text to copy for an agent |
 | `src/system.mjs`, `src/processes.mjs` | CPU, memory and the programs using them |
 | `src/platform.mjs`, `src/service.mjs` | What differs per system, and starting at login |
 | `src/tailscale.mjs` | Addresses for other devices |

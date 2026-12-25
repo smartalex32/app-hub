@@ -1,17 +1,18 @@
 import http from 'node:http'
 import { readFileSync, writeFileSync, mkdirSync, watchFile, unwatchFile } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { App } from './app.mjs'
 import { findIcon } from './icon.mjs'
-import { loadConfig, look } from './config.mjs'
+import { folderOf, loadConfig, look } from './config.mjs'
 import { sendFile, sendText, servePage } from './files.mjs'
 import { family, killTree, processStart } from './platform.mjs'
+import { createPreviews } from './previews.mjs'
 import { proxy, proxyUpgrade } from './proxy.mjs'
 import { report } from './report.mjs'
 import { biggest, systemStatus } from './system.mjs'
-import { findVersion } from './version.mjs'
+import { findVersion, findWorktrees } from './version.mjs'
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '../public')
 const HTML = 'text/html; charset=utf-8'
@@ -43,8 +44,9 @@ export async function stopLeftovers(statePath) {
 }
 
 // sync(ports) gives the hub and these app ports an address on Tailscale. It returns the ports it could not use, with the reason.
-export async function createHub({ configPath, statePath, port, sync, startTimeout, tickMs = 30_000 }) {
+export async function createHub({ configPath, statePath, port, sync, startTimeout, lastPort, tickMs = 30_000 }) {
   const apps = new Map() // id -> { app, key, server, problem }
+  const previews = createPreviews(join(dirname(statePath), 'previews.json'), lastPort)
   const pids = {}
   let config = {}, configError = null, addressError = null, synced = false, work = Promise.resolve()
 
@@ -65,7 +67,7 @@ export async function createHub({ configPath, statePath, port, sync, startTimeou
       if (!allowedHost(req)) return sendText(res, 421, 'Unknown address')
       if (req.url === '/__hub/status') {
         const crashed = app.state === 'crashed'
-        return sendJson(res, 200, { name: app.config.name, state: app.state, error: app.error, log: crashed ? app.log.slice(-4000) : '', report: crashed ? report(app, app.error, await versionOf(entry)) : null })
+        return sendJson(res, 200, { name: titleOf(entry), state: app.state, error: crashed ? errorOf(entry) : null, log: crashed ? app.log.slice(-4000) : '', report: crashed ? await reportOf(entry) : null })
       }
       if (req.url === '/__hub/font.woff2') return sendFile(req, res, join(PUBLIC, 'chakra-petch-600.woff2'))
       if (req.url === '/__hub/start') {
@@ -129,7 +131,7 @@ export async function createHub({ configPath, statePath, port, sync, startTimeou
 
   async function reload() {
     try { config = loadConfig(configPath); configError = null } catch (error) { configError = `apps.json was not loaded. ${error.message}`; return }
-    const list = config.apps
+    const list = [...config.apps, ...previews.apps(config.apps)]
     // Only these need a fresh start. A new name or note must not stop a running app.
     const wanted = new Map(list.map(({ id, port, page, dir, run, alwaysOn }) => [id, JSON.stringify([port, page, dir, run, alwaysOn])]))
     await Promise.all([...apps].filter(([id, entry]) => wanted.get(id) !== entry.key).map(([id]) => removeApp(id)))
@@ -150,6 +152,7 @@ export async function createHub({ configPath, statePath, port, sync, startTimeou
   }
 
   async function tick() {
+    if (previews.stale()) await reload()
     for (const entry of apps.values()) { entry.app.sleepIfIdle(); if (!entry.server) await openPort(entry) }
     if (!synced) await syncAddresses()
   }
@@ -163,21 +166,64 @@ export async function createHub({ configPath, statePath, port, sync, startTimeou
   }
 
   // Waits for Git only when the last answer is old, so the page is right when it opens and quick after that. A huge project must not hold it up.
-  const versionOf = entry => {
-    const age = Date.now() - (entry.versionAt ?? 0)
-    if (age < 5000) return entry.version
-    entry.looking ??= findVersion(entry.app.config).then(version => { Object.assign(entry, { version, versionAt: Date.now(), looking: null }); return version })
-    return age < 20_000 ? entry.version : Promise.race([entry.looking, sleep(1500).then(() => entry.version)])
+  const answers = new Map()
+  const recent = (key, find) => {
+    if (!answers.has(key)) answers.set(key, { at: 0 })
+    const item = answers.get(key), age = Date.now() - item.at
+    if (age < 5000) return item.value
+    item.looking ??= find().then(value => { Object.assign(item, { value, at: Date.now(), looking: null }); return value })
+    return age < 20_000 ? item.value : Promise.race([item.looking, sleep(1500).then(() => item.value)])
+  }
+  const versionOf = config => recent(`version ${config.worktree ?? folderOf(config)}`, () => findVersion(config.worktree ? { dir: config.worktree } : config))
+  const worktreesOf = async config => config.worktree ? [] : await recent(`worktrees ${config.dir ?? config.page}`, () => findWorktrees(config)) ?? []
+
+  // A preview goes by its branch, which can change at any time.
+  const branchOf = ({ worktree }) => answers.get(`version ${worktree}`)?.value?.branch ?? basename(worktree)
+  const titleOf = ({ app: { config } }) => config.worktree ? `${config.name} (${branchOf(config)})` : config.name
+  const hasModules = folder => !!look(join(folder, 'node_modules')) || (dirname(folder) !== folder && hasModules(dirname(folder)))
+  const errorOf = ({ app, problem, addressProblem }) => {
+    const { page, dir, mainDir } = app.config
+    if (app.error) return mainDir && hasModules(mainDir) && !hasModules(dir) ? `${app.error} Its dependencies are not installed in this worktree.` : app.error
+    return problem ?? addressProblem ?? (page && !look(page) ? `The file ${page} does not exist.` : null)
+  }
+  const reportOf = async entry => {
+    const version = await versionOf(entry.app.config)
+    return report(entry.app.config, { name: titleOf(entry), error: errorOf(entry), version, log: entry.app.log })
   }
 
   const view = async entry => {
-    const { app, problem, addressProblem } = entry
-    const { id, name, note, port, alwaysOn, idleMinutes, page, dir, run } = app.config
-    const version = await versionOf(entry), file = page && look(page)
-    const built = file?.isDirectory() ? look(join(page, 'index.html')) : file
-    const error = problem ?? addressProblem ?? app.error ?? (page && !file ? `The file ${page} does not exist.` : null)
+    const { app } = entry, { config } = app
+    const [version, worktrees] = await Promise.all([versionOf(config), worktreesOf(config)])
+    const { id, note, port, alwaysOn, idleMinutes, page, dir, run, partOf, worktree } = config
+    const file = page && look(page), built = file?.isDirectory() ? look(join(page, 'index.html')) : file
     // since: when what you see was made. The start of a server, or the last change of a page.
-    return { id, name, note, port, icon: !!iconOf(entry), alwaysOn, idleMinutes, page, dir, run, state: app.state, error, version, since: page ? built?.mtimeMs : app.state === 'running' ? app.startedAt : null, report: error && report(app, error, version) }
+    return { id, name: worktree ? branchOf(config) : config.name, note, port, icon: !!iconOf(entry), alwaysOn, idleMinutes, page, dir, run, partOf, worktree, worktrees: worktrees.length, state: app.state, error: errorOf(entry), version, since: page ? built?.mtimeMs : app.state === 'running' ? app.startedAt : null }
+  }
+
+  // What the page can offer to open. It names one of these folders back, and never a folder or command of its own.
+  const listWorktrees = async ({ app: { config } }) => {
+    const newest = (await worktreesOf(config)).map(item => ({ item, at: look(item.folder)?.mtimeMs ?? 0 })).sort((a, b) => b.at - a.at).slice(0, 40)
+    return Promise.all(newest.map(async ({ item }) => {
+      const saved = previews.find(config.id, item.folder)
+      return { folder: item.folder, version: await versionOf({ worktree: item.folder }), missing: !look(item.dir ?? item.page), id: saved ? `${config.id}--${saved.port}` : null }
+    }))
+  }
+  async function openPreview({ app: { config } }, folder) {
+    const worktree = (await findWorktrees(config)).find(item => item.folder === folder)
+    if (!worktree) throw new Error('This worktree is gone.')
+    if (!look(worktree.dir ?? worktree.page)) throw new Error('The app is not in this worktree yet.')
+    let failed
+    await queue(async () => {
+      const usable = async port => {
+        if ([...apps.values()].some(entry => entry.app.config.port === port)) return false
+        const probe = http.createServer()
+        return listen(probe, port).then(() => close(probe)).then(() => true, () => false)
+      }
+      try { if (!previews.find(config.id, folder)) { await previews.add(config, worktree, usable); await reload() } } catch (error) { failed = error }
+    })
+    const entry = apps.get(`${config.id}--${previews.find(config.id, folder)?.port}`)
+    if (!entry) throw failed ?? new Error('The preview could not be opened.')
+    return entry
   }
 
   const home = http.createServer(async (req, res) => {
@@ -187,7 +233,7 @@ export async function createHub({ configPath, statePath, port, sync, startTimeou
     const entry = id && apps.get(id)
     if (path === '/api/apps') return sendJson(res, 200, { apps: await Promise.all([...apps.values()].map(view)), problems: [configError, addressError].filter(Boolean), system: await systemStatus() })
     if (path === '/api/usage/cpu' || path === '/api/usage/memory') {
-      const running = new Map([...apps.values()].filter(({ app }) => app.child).map(({ app }) => [app.child.pid, app.config.name]))
+      const running = new Map([...apps.values()].filter(({ app }) => app.child).map(entry => [entry.app.child.pid, titleOf(entry)]))
       try { return sendJson(res, 200, await biggest(path.slice(11), running)) } catch (error) { console.error(error); return sendText(res, 500, 'Could not read the running programs') }
     }
     if (entry && area === 'icons' && iconOf(entry)) {
@@ -197,12 +243,19 @@ export async function createHub({ configPath, statePath, port, sync, startTimeou
       return icon.path ? sendFile(req, res, icon.path) : sendText(res, 200, icon.data, icon.type)
     }
     if (entry && action === 'log') return sendText(res, 200, entry.app.log)
+    if (entry && action === 'report') return sendText(res, 200, await reportOf(entry))
+    if (entry && action === 'worktrees') return sendJson(res, 200, await listWorktrees(entry))
+    if (entry && action === 'preview') {
+      if (!fromOurPage(req)) return sendText(res, 403, 'Not allowed')
+      try { return sendJson(res, 200, await view(await openPreview(entry, new URLSearchParams(req.url.split('?')[1]).get('folder')))) } catch (error) { return sendText(res, 409, error.message) }
+    }
     if (entry && ['start', 'stop', 'restart'].includes(action)) {
       if (!fromOurPage(req)) return sendText(res, 403, 'Not allowed')
       if (action !== 'start') await entry.app.stop({ byUser: true })
       if (action !== 'stop') entry.app.start().catch(() => {})
       return sendJson(res, 200, await view(entry))
     }
+    if (path.startsWith('/api/')) return sendText(res, 404, 'Not on the hub')
     return servePage(req, res, PUBLIC)
   })
 

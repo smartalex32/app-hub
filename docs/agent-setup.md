@@ -79,6 +79,8 @@ When you build a project that opens in a browser and it isn't on the hub yet, ad
 2. Add it with `/path/to/app-hub/hub add`. The README there has the options. Use the project's main folder, not a temporary worktree.
 3. Open its address to confirm it starts, and give me the address.
 
+When you worked in a Git worktree of a project that is on the hub, run `/path/to/app-hub/hub preview ID WORKTREE_FOLDER` and give me the address it shows.
+
 Skip libraries, command line tools and throwaway experiments. Never make an app public.
 ```
 

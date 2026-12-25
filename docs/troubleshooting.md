@@ -17,6 +17,12 @@ Version managers put each version in its own folder, and the old one may be gone
 **A card shows no Git branch**
 The app's folder is not in a Git repository, or the hub cannot find `git`. Run `./hub install` after installing Git. In a very large project, Git may need more than the 5 seconds the hub gives it.
 
+**A worktree is not in an app's details**
+Only worktrees made with `git worktree` count, not separate clones. Add a clone with `./hub add` and `--part-of ID`. "The app is not in this worktree yet" means the folder or page is missing in that copy, for example because it was not built there.
+
+**"Its dependencies are not installed in this worktree"**
+Every worktree needs its own. Run the project's install command, such as `npm install`, in the worktree's folder.
+
 **"The update was not loaded"**
 You changed App Hub's own files, and Git does not overwrite them. `git status` lists them. Commit your changes on a branch of your own, or undo them, and run `./hub update` again.
 
