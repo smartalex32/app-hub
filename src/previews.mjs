@@ -29,7 +29,7 @@ export function createPreviews(path, lastPort = LAST_PORT) {
       saved.list = saved.list.filter(item => {
         const app = list.find(app => app.id === item.app)
         if (!app || (app.dir ?? app.page) !== item.from || ports.has(item.port) || gone(item)) return false
-        result.push({ ...app, id: `${app.id}--${item.port}`, port: item.port, note: '', alwaysOn: false, dir: item.dir, page: item.page, partOf: app.id, worktree: item.folder, mainDir: app.dir })
+        result.push({ ...app, id: `${app.id}--${item.port}`, port: item.port, note: '', alwaysOn: false, dir: item.dir, page: item.page, partOf: app.id, url: undefined, worktree: item.folder, mainDir: app.dir })
         return true
       })
       if (saved.list.length !== before) save()

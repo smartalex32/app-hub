@@ -8,6 +8,7 @@ A home page for the web apps you are building, on your own computer. Every app g
 - **Starts and stops by itself.** Dev servers run only while you use them.
 - **Shows which version you are looking at.** Each card has the project's Git branch and the time of its last commit.
 - **Opens every branch.** Git worktrees of a project are inside its card, so you can try an agent's work before you merge it.
+- **Links to the finished thing.** An app that is also online gets a button to its live site.
 - **Works on your phone too**, if you want, through your private [Tailscale](https://tailscale.com) network.
 - **Small.** Plain Node.js with no dependencies and no build step, on macOS, Windows and Linux.
 
@@ -71,6 +72,7 @@ The hub picks a free port on every start and puts it in `{port}` and in the `POR
 | `--icon IMAGE` | Use this picture instead of the app's own icon |
 | `--always-on` | Starts with the hub, never sleeps, restarts after a crash |
 | `--part-of ID` | Show it inside another app or a list, instead of on its own card |
+| `--url ADDRESS` | Where the finished app is online. Adds a **Live site** button to the card |
 | `--idle MINUTES` | Sleep after this long without use. The default is 30. An open live-reload tab counts as use. |
 
 The card shows the app's own icon. The hub reads it from the project's `index.html`, or finds a file with a usual name such as `apple-touch-icon.png`, `favicon.svg` or `public/icon.png`. With no icon it shows the first letter.
@@ -80,6 +82,13 @@ To keep related apps together, make a list. Its card opens to show the apps in i
 ```sh
 ./hub add --name "Board Games" --list
 ./hub edit my-app --part-of board-games
+```
+
+If an app is also online, for example on Cloudflare, give the hub its address. The card still opens the copy on your computer, and its **Live site** button opens the real one in a new tab. With only a name and an address, the card is a plain link.
+
+```sh
+./hub edit my-app --url https://my-app.example.com
+./hub add --name "My Site" --url https://example.com
 ```
 
 To change an app later, use `./hub edit ID` with the same options. It keeps the app's address, so what the app saved in the browser stays. `--note ""` clears an option, and `--no-always-on` lets the app sleep again.

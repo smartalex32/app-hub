@@ -49,10 +49,11 @@ Everything is in `apps.json` in the App Hub folder. Setup creates it, and `hub a
 | `idleMinutes` | `30` | Sleep after this long without use |
 | `partOf` | | The `id` of another app or a list. This one is then shown inside it, without a card of its own. |
 | `list` | `false` | A card that only holds other apps. It has a `name`, and can have a `note`, `icon` and `partOf`, but no `port` or anything to run. |
+| `url` | | Where the app is online, starting with `https://` or `http://`. The card gets a **Live site** button. The hub does not check whether the site works. |
 
-Changing `name`, `note`, `icon`, `idleMinutes` or `partOf` leaves a running app alone. Any other change stops it, and it starts again when you open it.
+Changing `name`, `note`, `icon`, `idleMinutes`, `partOf` or `url` leaves a running app alone. Any other change stops it, and it starts again when you open it.
 
-An app that is not a list has either `page`, or `dir` and `run`. Paths can start with `~`. Relative paths start at the App Hub folder.
+An app that is not a list has either `page`, or `dir` and `run`. One with a `url` and no `port`, `page`, `dir` or `run` is only a link to that site. Paths can start with `~`. Relative paths start at the App Hub folder.
 
 ## The run command
 

@@ -60,14 +60,16 @@ function itemsAt(group) {
 
 function makeCard({ app, note, inside, folder, group, missing }) {
   const state = el('p'), version = el('p', { className: 'version' }), count = el('span', { className: 'count', ariaHidden: 'true' }), card = { state, version, count }
-  const link = missing ? el('span', { textContent: app.name }) : el('a', { href: inside ? `#${app.id}` : app.port ? address(app) : '#', textContent: app.name })
+  const away = { target: '_blank', rel: 'noopener' }, online = !app.port && app.url
+  const link = missing ? el('span', { textContent: app.name }) : el('a', { href: inside ? `#${app.id}` : app.port ? address(app) : app.url ?? '#', textContent: app.name, ...!inside && online ? away : {} })
+  const live = app.port && app.url && !inside ? [el('a', { className: 'live', href: app.url, textContent: 'Live site', ariaLabel: `${app.name}, live site`, ...away })] : []
   const corner = el('div', { className: 'corner' }, count, ...app.port ? [el('button', { className: 'more', ariaLabel: `${app.name} details`, innerHTML: DOTS, onclick: () => open(app.id) })] : [])
-  const text = el('div', {}, el('h2', {}, link), ...(note ? [el('p', { className: 'note', textContent: note })] : []), state, version)
+  const text = el('div', {}, el('h2', {}, link), ...(note ? [el('p', { className: 'note', textContent: note })] : []), state, version, ...live)
   const node = el('article', {}, el('div', { className: 'in' }, emblem(app), text, corner))
   link.onclick = event => {
     if (inside) { event.preventDefault(); return enter(app.id) }
-    if (!app.port) { event.preventDefault(); return openWorktree(group, folder, card) }
-    if (event.metaKey || event.ctrlKey || event.shiftKey) return
+    if (folder && !app.port) { event.preventDefault(); return openWorktree(group, folder, card) }
+    if (online || event.metaKey || event.ctrlKey || event.shiftKey) return
     node.classList.add('launch')
     setTimeout(() => node.classList.remove('launch'), 5000)
   }
@@ -86,11 +88,11 @@ function drawCards() {
   const group = place(), items = itemsAt(group)
   const nodes = items.map((item, i) => {
     const { app, inside, missing } = item, inner = !inside ? 0 : app.list ? countOf(app) : countOf(app) + 1
-    const key = JSON.stringify([app.id, app.name, item.note, app.port, app.icon, inside, missing])
+    const key = JSON.stringify([app.id, app.name, item.note, app.port, app.url, app.icon, inside, missing])
     let card = cards.get(item.key)
     if (card?.key !== key) cards.set(item.key, card = { ...makeCard(item), key })
     const mood = missing ? 'asleep' : moodOf(app)
-    const says = missing ? 'The app is not in this worktree yet' : app.error && app.state !== 'crashed' ? app.error : app.list ? `${inner} ${inner === 1 ? 'app' : 'apps'}` : STATES[app.state]
+    const says = missing ? 'The app is not in this worktree yet' : app.error && app.state !== 'crashed' ? app.error : app.list ? `${inner} ${inner === 1 ? 'app' : 'apps'}` : !app.port && app.url ? 'Live site' : STATES[app.state]
     if (card.mood !== mood + says) {
       card.mood = mood + says
       card.node.className = `card ${mood}${mood === 'crashed' ? ' bad' : ''}${missing ? ' off' : ''}`
@@ -256,7 +258,7 @@ function drawDetails() {
   const since = app.since ? [[app.page ? 'File changed' : 'Started', ago(app.since)]] : []
   const facts = app.page ? [['Address', address(app)], ['File', app.page]]
     : [['Address', address(app)], ['Folder', app.dir], ['Command', app.run], ['Sleeps', app.alwaysOn ? 'Never, always on' : `After ${app.idleMinutes} minutes without use`]]
-  $('d-facts').replaceChildren(...[...facts, ...since, ...git].flatMap(([name, value]) => [el('dt', { textContent: name }), el('dd', { textContent: value })]))
+  $('d-facts').replaceChildren(...[...facts, ...app.url ? [['Live site', app.url]] : [], ...since, ...git].flatMap(([name, value]) => [el('dt', { textContent: name }), el('dd', { textContent: value })]))
   $('d-output').hidden = !app.run
   const up = ['running', 'starting'].includes(app.state)
   for (const button of $('d-buttons').children) if (button !== $('d-copy')) button.hidden = !!app.page || (button.dataset.do === 'start') === up

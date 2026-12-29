@@ -6,9 +6,13 @@ const HUB_PORT = 9000
 export const FIRST_PORT = 9001
 export const LAST_PORT = 9199
 
-const FIELDS = ['id', 'name', 'note', 'port', 'icon', 'page', 'dir', 'run', 'alwaysOn', 'idleMinutes', 'partOf', 'list']
+const FIELDS = ['id', 'name', 'note', 'port', 'icon', 'page', 'dir', 'run', 'alwaysOn', 'idleMinutes', 'partOf', 'list', 'url']
 
 export const slug = name => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+
+const isWeb = url => { try { return /^https?:$/.test(new URL(url).protocol) } catch { return false } }
+// Only a link: a site that runs somewhere else, with nothing on this computer.
+const onlyLink = app => app.url && ['port', 'page', 'dir', 'run'].every(key => app[key] == null)
 
 // Relative paths in the config are relative to the config file.
 const expand = (path, base) => resolve(base, path.replace(/^~(?=[\\/]|$)/, () => homedir()))
@@ -31,10 +35,13 @@ export function parseConfig(text, base) {
     if (typeof raw.id !== 'string' || !raw.id || raw.id !== slug(raw.id)) fail('id must be lowercase letters, numbers and dashes')
     if (ids.has(raw.id)) fail(`id "${raw.id}" is used twice`)
     if (raw.list) {
-      if (['port', 'page', 'dir', 'run', 'alwaysOn', 'idleMinutes'].some(key => raw[key] != null)) fail('is a list, so it can only have a name, note, icon and "partOf"')
+      if (['port', 'page', 'dir', 'run', 'alwaysOn', 'idleMinutes', 'url'].some(key => raw[key] != null)) fail('is a list, so it can only have a name, note, icon and "partOf"')
+    } else if (onlyLink(raw)) {
+      if (raw.alwaysOn || raw.idleMinutes) fail('is only a link, so it cannot have "alwaysOn" or "idleMinutes"')
     } else if (!Number.isInteger(raw.port) || raw.port < FIRST_PORT || raw.port > LAST_PORT) fail(`port must be ${FIRST_PORT} to ${LAST_PORT}`)
     if (raw.port && ports.has(raw.port)) fail(`port ${raw.port} is used twice`)
-    if (!raw.list && !raw.page === !raw.run) fail('needs either "page", or "dir" and "run"')
+    if (raw.url != null && !isWeb(raw.url)) fail('"url" must be a full address, such as https://example.com')
+    if (!raw.list && !onlyLink(raw) && !raw.page === !raw.run) fail('needs either "page", or "dir" and "run"')
     if (raw.run && !raw.dir) fail('needs "dir", the folder to run in')
     if (raw.idleMinutes != null && !(raw.idleMinutes > 0)) fail('idleMinutes must be above 0')
     if (raw.partOf && !partOf.has(raw.partOf)) fail(`"partOf" is "${raw.partOf}", and no app or list has that id`)
@@ -49,7 +56,7 @@ export function parseConfig(text, base) {
 // Null when it is missing or this user may not look.
 export const look = path => { try { return statSync(path) } catch { return null } }
 // The folder an app's files are in.
-export const folderOf = ({ dir, page }) => dir ?? (look(page)?.isDirectory() ? page : dirname(page))
+export const folderOf = ({ dir, page }) => dir ?? (!page ? null : look(page)?.isDirectory() ? page : dirname(page))
 
 export const loadConfig = path => parseConfig(readFileSync(path, 'utf8'), dirname(path))
 

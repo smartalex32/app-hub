@@ -27,7 +27,9 @@ const HELP = `App Hub
   hub add --name NAME --page PATH           add an HTML file or a built folder
   hub add --name NAME --dir PATH --run CMD  add an app with a server. CMD must use {port}, or the app must read PORT
       optional: --note TEXT  --icon IMAGE  --always-on  --idle MINUTES
+                --url ADDRESS               where the finished app is online. Adds a "Live site" button
                 --part-of ID                show it inside another app or a list
+  hub add --name NAME --url ADDRESS         add a link to a site that only runs online
   hub add --name NAME --list                add a card that only holds other apps. Put them in with --part-of
   hub preview ID [FOLDER or BRANCH]         open a Git worktree of an app at its own address, or list them
   hub edit ID [the same options as add]     change an app and keep its address. "" clears an option
@@ -50,13 +52,13 @@ const api = async (path, method = 'GET') => {
   return reply
 }
 const count = apps => { const n = apps.filter(app => !app.list).length; return `${n} ${n === 1 ? 'app' : 'apps'}` }
-const APP_OPTIONS = { name: 'string', note: 'string', page: 'string', dir: 'string', run: 'string', icon: 'string', 'always-on': 'boolean', idle: 'string', 'part-of': 'string' }
+const APP_OPTIONS = { name: 'string', note: 'string', page: 'string', dir: 'string', run: 'string', icon: 'string', 'always-on': 'boolean', idle: 'string', 'part-of': 'string', url: 'string' }
 // Turns the options of add and edit into settings for apps.json.
 function appSettings(v) {
   for (const key of ['page', 'dir', 'icon']) if (v[key]) { v[key] = resolve(v[key]); if (!existsSync(v[key])) throw new Error(`${v[key]} does not exist`) }
   if (v.idle && !(v.idle > 0)) throw new Error('--idle must be a number of minutes above 0')
   if (v.run && !/\{port\}|\$\{?PORT\b|%PORT%/.test(v.run)) console.warn('Note: the command does not mention {port}, so the app itself must read the PORT variable.')
-  return { name: v.name, note: v.note, icon: v.icon, page: v.page, dir: v.dir, run: v.run, alwaysOn: v['always-on'], idleMinutes: v.idle && Number(v.idle), partOf: v['part-of'] }
+  return { name: v.name, note: v.note, icon: v.icon, page: v.page, dir: v.dir, run: v.run, alwaysOn: v['always-on'], idleMinutes: v.idle && Number(v.idle), partOf: v['part-of'], url: v.url }
 }
 const needId = (apps = settings().apps) => {
   if (!apps.some(app => app.id === rest[0])) throw new Error(`No app with the id "${rest[0] ?? ''}". See: ${HUB} list`)
@@ -65,6 +67,8 @@ const needId = (apps = settings().apps) => {
 
 // Also knows the previews, which are not in apps.json.
 const needRunnable = async () => needId((await (await api('')).json()).apps)
+
+const nextPort = apps => { let port = FIRST_PORT; while (apps.some(app => app.port === port)) port++; return port }
 
 // Gives a function that turns a port into the address to open.
 async function addresses() {
@@ -182,7 +186,7 @@ const commands = {
     const { apps, problems } = await (await api('')).json(), address = await addresses()
     console.log(`${'hub'.padEnd(24)} ${'running'.padEnd(9)} ${address()}`)
     const show = (app, indent = '') => {
-      console.log(`${`${indent}${app.id}`.padEnd(24)} ${(app.list ? 'list' : app.state).padEnd(9)} ${app.list ? '' : address(app.port)}${app.worktree ? `  ${app.name}` : ''}${app.error ? `  ${app.error}` : ''}`)
+      console.log(`${`${indent}${app.id}`.padEnd(24)} ${(app.list ? 'list' : app.port ? app.state : 'link').padEnd(9)} ${[app.port && address(app.port), app.url].filter(Boolean).join('  live: ')}${app.worktree ? `  ${app.name}` : ''}${app.error ? `  ${app.error}` : ''}`)
       for (const part of apps.filter(other => other.partOf === app.id)) show(part, `${indent}  `)
     }
     for (const app of apps) if (!app.partOf) show(app)
@@ -194,31 +198,35 @@ const commands = {
     if (!v.name) throw new Error(HELP)
     const { name, ...more } = appSettings(v)
     settings()
-    let port = FIRST_PORT
+    const link = v.url && !v.page && !v.dir && !v.run
+    let port
     editConfig(CONFIG, ({ apps }) => {
-      while (apps.some(app => app.port === port)) port++
-      apps.push({ id: slug(name), name, port: v.list ? undefined : port, ...more, list: v.list })
+      if (!v.list && !link) port = nextPort(apps)
+      apps.push({ id: slug(name), name, port, ...more, list: v.list })
     })
     if (v.list) return console.log(`Added the list "${slug(name)}". Put an app in it with: ${HUB} edit ID --part-of ${slug(name)}`)
-    console.log(`Added "${slug(name)}". It appears on the hub within a few seconds: ${(await addresses())(port)}`)
+    console.log(`Added "${slug(name)}". It appears on the hub within a few seconds: ${link ? v.url : (await addresses())(port)}`)
   },
 
   async edit() {
     const id = needId(), v = options({ ...APP_OPTIONS, 'no-always-on': 'boolean' }, rest.slice(1))
     if (!Object.keys(v).length) throw new Error(`Say what to change, for example: ${HUB} edit ${id} --note "What it is"`)
     const changes = appSettings(v)
-    let port
+    let port, isNew
     editConfig(CONFIG, ({ apps }) => {
       const app = apps.find(app => app.id === id)
-      port = app.port
       // A page and a server exclude each other, so choosing one ends the other.
       if (v.page && !v.dir && !v.run) { delete app.dir; delete app.run }
       if (v.run && !v.page) delete app.page
       if (v['no-always-on']) delete app.alwaysOn
       for (const [key, value] of Object.entries(changes)) if (value === '') delete app[key]; else if (value !== undefined) app[key] = value
       if (app.page && app.dir) throw new Error(`${app.name}: needs either "page", or "dir" and "run"`)
+      isNew = !app.port
+      // A link that now runs here too.
+      if (isNew && (app.page || app.run)) app.port = nextPort(apps)
+      port = app.port
     })
-    console.log(`Changed "${id}".${port ? ` Its address is still ${(await addresses())(port)}` : ''}`)
+    console.log(`Changed "${id}".${port ? ` Its address is ${isNew ? 'now' : 'still'} ${(await addresses())(port)}` : ''}`)
   },
 
   async remove() {

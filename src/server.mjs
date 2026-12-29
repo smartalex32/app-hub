@@ -98,7 +98,7 @@ export async function createHub({ configPath, statePath, port, sync, startTimeou
   }
 
   async function openPort(entry) {
-    if (entry.app.config.list) return
+    if (!entry.app.config.port) return
     entry.server = handleApp(entry)
     try { await listen(entry.server, entry.app.config.port); entry.problem = null } catch (error) {
       entry.server = null
@@ -175,8 +175,11 @@ export async function createHub({ configPath, statePath, port, sync, startTimeou
     item.looking ??= find().then(value => { Object.assign(item, { value, at: Date.now(), looking: null }); return value })
     return age < 20_000 ? item.value : Promise.race([item.looking, sleep(1500).then(() => item.value)])
   }
-  const versionOf = config => config.list ? null : recent(`version ${config.worktree ?? folderOf(config)}`, () => findVersion(config.worktree ? { dir: config.worktree } : config))
-  const worktreesOf = async config => config.worktree || config.list ? [] : await recent(`worktrees ${config.dir ?? config.page}`, () => findWorktrees(config)) ?? []
+  const versionOf = config => {
+    const folder = config.worktree ?? folderOf(config)
+    return folder && recent(`version ${folder}`, () => findVersion(config.worktree ? { dir: folder } : config))
+  }
+  const worktreesOf = async config => config.worktree || !folderOf(config) ? [] : await recent(`worktrees ${config.dir ?? config.page}`, () => findWorktrees(config)) ?? []
 
   // A preview goes by its branch, which can change at any time.
   const branchOf = ({ worktree }) => answers.get(`version ${worktree}`)?.value?.branch ?? basename(worktree)
@@ -195,10 +198,10 @@ export async function createHub({ configPath, statePath, port, sync, startTimeou
   const view = async entry => {
     const { app } = entry, { config } = app
     const [version, worktrees] = await Promise.all([versionOf(config), worktreesOf(config)])
-    const { id, note, port, alwaysOn, idleMinutes, page, dir, run, partOf, worktree, list } = config
+    const { id, note, port, alwaysOn, idleMinutes, page, dir, run, partOf, worktree, list, url } = config
     const file = page && look(page), built = file?.isDirectory() ? look(join(page, 'index.html')) : file
     // since: when what you see was made. The start of a server, or the last change of a page.
-    return { id, name: worktree ? branchOf(config) : config.name, note, port, icon: !!iconOf(entry), alwaysOn, idleMinutes, page, dir, run, partOf, list, worktree, worktrees: worktrees.length, state: app.state, error: errorOf(entry), version, since: page ? built?.mtimeMs : app.state === 'running' ? app.startedAt : null }
+    return { id, name: worktree ? branchOf(config) : config.name, note, port, icon: !!iconOf(entry), alwaysOn, idleMinutes, page, dir, run, partOf, list, url, worktree, worktrees: worktrees.length, state: app.state, error: errorOf(entry), version, since: page ? built?.mtimeMs : app.state === 'running' ? app.startedAt : null }
   }
 
   // What the page can offer to open. It names one of these folders back, and never a folder or command of its own.

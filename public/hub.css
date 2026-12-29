@@ -7,6 +7,7 @@
   --frame:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' fill='none'%3E%3Cpath d='M15 1H71V57L57 71H1V15Z' fill='%23083044' fill-opacity='.5' stroke='%235fdcff' stroke-opacity='.34'/%3E%3Cpath d='M1.5 23V15L15 1.5H23M70.5 49V57L57 70.5H49' stroke='%238feaff' stroke-width='2.5'/%3E%3C/svg%3E");
   --frame-hot:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' fill='none'%3E%3Cpath d='M15 1H71V57L57 71H1V15Z' fill='%230e4c68' fill-opacity='.6' stroke='%238feaff' stroke-opacity='.75'/%3E%3Cpath d='M1.5 23V15L15 1.5H23M70.5 49V57L57 70.5H49' stroke='%23e4fbff' stroke-width='2.5'/%3E%3C/svg%3E");
   --frame-bad:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' fill='none'%3E%3Cpath d='M15 1H71V57L57 71H1V15Z' fill='%2344140c' fill-opacity='.5' stroke='%23ff7a63' stroke-opacity='.45'/%3E%3Cpath d='M1.5 23V15L15 1.5H23M70.5 49V57L57 70.5H49' stroke='%23ff7a63' stroke-width='2.5'/%3E%3C/svg%3E");
+  --away:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='M2 10L10 2M3.5 2H10V8.5'/%3E%3C/svg%3E");
 }
 *{box-sizing:border-box}
 html{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;background:var(--bg)}
@@ -57,7 +58,7 @@ main{margin-top:26px;perspective:1100px}
 .card.bad{border-image-source:var(--frame-bad)}
 .in{display:grid;grid-template-columns:84px minmax(0,1fr);column-gap:16px;align-items:center;margin:-8px}
 .card h2{padding-right:34px;font-size:21px;line-height:1.2;overflow-wrap:anywhere;text-shadow:0 0 14px #5fdcff66}
-.card a{color:inherit;text-decoration:none}.card a::after{content:"";position:absolute;inset:-24px}
+.card a{color:inherit;text-decoration:none}.card h2 a::after{content:"";position:absolute;inset:-24px}
 .note{color:var(--soft);font-size:15px;margin-top:2px;overflow-wrap:anywhere}
 .emblem{position:relative;width:84px;height:84px;display:grid;place-items:center;color:var(--holo)}
 .emblem svg{position:absolute;inset:0;fill:none;stroke:currentColor;opacity:.5;transition:opacity .3s ease}
@@ -80,6 +81,10 @@ main{margin-top:26px;perspective:1100px}
 .count{display:flex;align-items:center;gap:5px;height:44px;margin-right:-4px;font-weight:600;font-size:15px;color:var(--holo)}.count::after{content:"";width:8px;height:8px;border:solid;border-width:2px 2px 0 0;transform:rotate(45deg)}.count.crashed{color:var(--red)}.count:last-child{margin-right:15px}
 .card:has(.count:not([hidden])) h2{padding-right:58px}
 .card.off{opacity:.6}
+/* The arrow says that it leaves the hub. */
+.live{position:relative;z-index:1;display:flex;width:max-content;align-items:center;gap:7px;min-height:44px;margin:0 0 -12px;padding-right:12px;font-weight:600;font-size:15px;color:var(--holo)!important}
+.live::after,.card h2 a[target]::before{content:"";flex:none;width:12px;height:12px;background:currentColor;-webkit-mask:var(--away) center/contain no-repeat;mask:var(--away) center/contain no-repeat}
+.card h2 a[target]::before{display:inline-block;float:right;margin:7px -24px 0 0;color:var(--holo)}
 
 /* Inside an app or a list. */
 #bar{margin-bottom:18px}#where{font-size:28px;line-height:1.2;overflow-wrap:anywhere;text-shadow:0 0 18px #5fdcff99}h2:focus{outline:0}
@@ -101,9 +106,9 @@ main.deeper{animation:deeper .28s var(--ease-out)}main.back{animation:back .28s 
 
 button{font:600 16px/1.2 Chakra,system-ui,sans-serif;color:var(--ink);cursor:pointer;min-height:46px;padding:0 10px;background:none;border:12px solid transparent;border-top-width:10px;border-bottom-width:10px;border-image:var(--frame) 24 fill/12px;touch-action:manipulation;user-select:none;-webkit-user-select:none;transition:transform .12s var(--ease-out),color .15s ease}
 button:active{transform:scale(.96);border-image-source:var(--frame-hot)}
-.card:active:not(:has(button:active)){border-image-source:var(--frame-hot)}
-:focus-visible{outline:2px solid #fff;outline-offset:3px}.card a:focus-visible{outline:0}.card a:focus-visible::after{outline:2px solid #fff;outline-offset:2px}
-@media(hover:hover) and (pointer:fine){.card:hover:not(.bad),button:hover{border-image-source:var(--frame-hot)}.more:hover,.x:hover,#reload:hover,#back:hover{color:var(--ink)}}
+.card:active:not(:has(button:active,.live:active)){border-image-source:var(--frame-hot)}
+:focus-visible{outline:2px solid #fff;outline-offset:3px}.card h2 a:focus-visible{outline:0}.card h2 a:focus-visible::after{outline:2px solid #fff;outline-offset:2px}
+@media(hover:hover) and (pointer:fine){.card:hover:not(.bad),button:hover{border-image-source:var(--frame-hot)}.live:hover{color:var(--ink)!important}.more:hover,.x:hover,#reload:hover,#back:hover{color:var(--ink)}}
 
 .problem,.empty{border:24px solid transparent;border-image:var(--frame-bad) 24 fill;margin-bottom:16px;overflow-wrap:anywhere}.empty{border-image-source:var(--frame)}
 code,pre{font:13px/1.55 ui-monospace,Menlo,monospace}

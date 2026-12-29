@@ -81,7 +81,12 @@ test('config rejects mistakes and accepts good entries', () => {
   for (const apps of [[part({ partOf: 'b' })], [server({ partOf: 'b' }), part()], [server({ partOf: 'c' }), part(), server({ id: 'c', port: 9183, partOf: 'b' }), server({ id: 'd', port: 9184, partOf: 'c' })]]) assert.throws(() => parse(apps), /itself/)
   const list = { id: 'games', name: 'Games', list: true }
   assert.equal(parse([server({ partOf: 'games' }), part(), list, { ...list, id: 'more', partOf: 'games' }]).length, 4, 'lists hold apps, and apps in them have variations')
-  for (const over of [{ port: 9184 }, { page: 'x' }, { run: 'x', dir: '.' }]) assert.throws(() => parse({ ...list, ...over }), /is a list/)
+  for (const over of [{ port: 9184 }, { page: 'x' }, { run: 'x', dir: '.' }, { url: 'https://example.com' }]) assert.throws(() => parse({ ...list, ...over }), /is a list/)
+  const link = { id: 'shop', name: 'Shop', url: 'https://example.com/shop' }
+  assert.equal(parse([server({ url: link.url }), link, { ...link, id: 'more' }]).length, 3)
+  for (const url of ['example.com', 'javascript:alert(1)', 'file:///etc/hosts', '', 5]) for (const app of [server({ url }), { ...link, url }]) assert.throws(() => parse(app), /full address|port/)
+  assert.throws(() => parse({ ...link, port: 9184 }), /either/)
+  assert.throws(() => parse({ ...link, alwaysOn: true }), /only a link/)
 })
 
 test('tailscale plan adds, never replaces others, and removes only its own', () => {
@@ -385,6 +390,31 @@ test('a list holds apps and runs nothing', async t => {
   assert.match(cli(dir, 'remove', 'board-games').out, /inside it first[^]*go/)
   assert.equal(cli(dir, 'edit', 'board-games', '--page', 'public').status, 1)
   assert.equal(cli(dir, 'edit', 'board-games', '--name', 'Tabletop').out.trim(), 'Changed "board-games".')
+})
+
+test('an app can have a live site, and a card can be only a link', async t => {
+  const asked = [], url = 'https://example.com/', link = { id: 'shop', name: 'Shop', url }
+  const { hub, configPath, state } = await setup(t, [], { sync: async ports => { asked.push(ports); return new Map() } })
+  const save = async apps => { writeFileSync(configPath, JSON.stringify({ tailscale: true, apps })); await hub.reload(); await hub.tick() }
+  await save([server(), link])
+  const { pid } = JSON.parse((await ask(9181)).text)
+  await save([server({ url }), link])
+  const { apps } = JSON.parse((await ask(HUB, '/api/apps')).text)
+  assert.deepEqual(apps.map(x => [x.url, x.port, x.state, x.error, x.version, x.worktrees]), [[url, 9181, 'running', null, null, 0], [url, undefined, 'ready', null, null, 0]])
+  assert.ok(alive(pid), 'a new live site does not stop a running app')
+  assert.deepEqual(asked.at(-1), [9181], 'a link needs no address here')
+  assert.equal(state('shop').config.url, url)
+  assert.match((await ask(HUB, '/api/apps/srv/report')).text, /Command: [^]*Live site: https:\/\/example\.com\//)
+  assert.doesNotMatch((await ask(HUB, '/api/apps/shop/report')).text, /undefined/)
+
+  const { dir, cli } = copyHub(), saved = () => JSON.parse(readFileSync(join(dir, 'apps.json'), 'utf8')).apps
+  assert.match(cli(dir, 'add', '--name', 'Shop', '--url', url).out, /example\.com/)
+  assert.deepEqual(saved(), [link])
+  assert.equal(cli(dir, 'add', '--name', 'Bad', '--url', 'example.com').status, 1)
+  assert.match(cli(dir, 'edit', 'shop', '--page', join(dir, 'public')).out, /:9001/, 'a link that now runs here gets an address')
+  assert.deepEqual(saved(), [{ ...link, page: join(dir, 'public'), port: 9001 }])
+  cli(dir, 'edit', 'shop', '--url', '')
+  assert.deepEqual(saved(), [{ id: 'shop', name: 'Shop', page: join(dir, 'public'), port: 9001 }])
 })
 
 test('hub update loads the newest version and sets it up', () => {
