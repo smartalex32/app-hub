@@ -53,7 +53,9 @@ header h1{justify-self:start}
 
 /* App panels */
 main{margin-top:26px;perspective:1100px}
-#apps{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+/* A card that tilts is partly behind this layer, which must not catch the pointer then. */
+#apps{pointer-events:none;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+#apps>*{pointer-events:auto}
 .card{position:relative;border:24px solid transparent;border-image:var(--frame) 24 fill;min-height:132px;display:grid;align-content:center;transition:transform .2s var(--ease-out)}
 .card.bad{border-image-source:var(--frame-bad)}
 .in{display:grid;grid-template-columns:84px minmax(0,1fr);column-gap:16px;align-items:center;margin:-8px}
