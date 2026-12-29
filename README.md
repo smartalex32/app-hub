@@ -130,7 +130,7 @@ Build it on any Windows PC. It uses the compiler that Windows already has, so th
 windows\build.cmd https://my-computer.my-network.ts.net
 ```
 
-`./hub list` shows the address of your hub. Then start `windows\AppHub.exe`, or copy that one file to another PC. Drag the icon to move it. Right-click it to start it with Windows, change the address or close it.
+`./hub list` shows the address of your hub. Then start `windows\AppHub.exe`, or copy that one file to another PC. The icon stays above your other windows. Drag it to move it. Right-click it to keep it on the desktop behind them instead, start it with Windows, change the address or close it.
 
 ## Commands
 

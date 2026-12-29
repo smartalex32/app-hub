@@ -19,7 +19,9 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("App Hub")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+// Without this, .NET acts like its version of 2010 and only offers encryption that Tailscale refuses.
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 // What the hub says about each app. The names are those in its answer.
 class HubApp { public string id, name, state, error, partOf, url; public int? port; public bool? list; }
@@ -46,7 +48,7 @@ class Widget : Form
     // What is open, from the icon outward: "" for the first fan, then the ids of the lists.
     readonly List<string> path = new List<string>();
     readonly List<long> born = new List<long>();
-    string problem = "Connecting";
+    string problem = "Connecting", reason;
     Uri hub;
     Font font;
     Bitmap frost, grain;
@@ -84,9 +86,11 @@ class Widget : Form
         menu.Items.Add("Open App Hub", null, delegate { OpenHub(); });
         var login = new ToolStripMenuItem("Start with Windows", null, delegate { StartWithWindows(!StartsWithWindows()); });
         menu.Items.Add(login);
+        var top = new ToolStripMenuItem("Always on top", null, delegate { Save("OnTop", OnTop ? "0" : "1"); Layer(); });
+        menu.Items.Add(top);
         menu.Items.Add("Change address...", null, delegate { AskAddress(); });
         menu.Items.Add("Close", null, delegate { Close(); });
-        menu.Opening += delegate { login.Checked = StartsWithWindows(); };
+        menu.Opening += delegate { login.Checked = StartsWithWindows(); top.Checked = OnTop; };
         refill.Tick += async delegate { await Refill(); };
         frame.Tick += delegate { Step(); };
     }
@@ -107,6 +111,7 @@ class Widget : Form
         var at = (Saved("Place") ?? "").Split(',');
         if (at.Length == 2 && int.TryParse(at[0], out x) && int.TryParse(at[1], out y) && Screen.AllScreens.Any(screen => screen.WorkingArea.Contains(x, y))) center = new Point(x, y);
         Draw();
+        Layer();
         if (hub == null) AskAddress();
         refill.Start();
         await Refill();
@@ -130,11 +135,17 @@ class Widget : Form
         {
             var from = hub;
             var answer = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Answer>(await http.GetStringAsync(new Uri(from, "/api/apps")));
-            if (from == hub) { apps = answer.apps; problem = apps.Count == 0 ? "No apps yet" : null; }
+            if (from == hub) { apps = answer.apps; reason = null; problem = apps.Count == 0 ? "No apps yet" : null; }
         }
-        catch (Exception) { problem = "No answer. Is Tailscale on?"; }
+        catch (Exception error)
+        {
+            problem = "No answer. Is Tailscale on?";
+            reason = error is TaskCanceledException ? "It took too long" : error.GetBaseException().Message;
+        }
         busy = false;
-        if (!IsDisposed) { Arrange(); Draw(); }
+        if (IsDisposed) return;
+        Arrange(); Draw();
+        if (path.Count == 0 && OnTop) Layer();
     }
 
     // ---- What to show
@@ -150,7 +161,7 @@ class Widget : Form
     }
     List<Chip> ChipsIn(string id)
     {
-        if (problem != null) return new List<Chip> { new Chip { Text = problem, State = "asleep" } };
+        if (problem != null) return new[] { problem, reason }.Where(text => text != null).Select(text => new Chip { Text = text, State = "asleep" }).ToList();
         if (id == "") return apps.Where(app => string.IsNullOrEmpty(app.partOf)).Select(app => ChipFor(app, true)).ToList();
         var group = apps.FirstOrDefault(app => app.id == id);
         if (group == null) return new List<Chip>();
@@ -179,7 +190,7 @@ class Widget : Form
             }
             int count = fan.Chips.Count, tall = count * pitch;
             if (count == 0) { path.RemoveRange(depth, path.Count - depth); born.RemoveRange(depth, born.Count - depth); break; }
-            var wide = Math.Max(At(120), Math.Min(At(230), fan.Chips.Max(chip => TextRenderer.MeasureText(chip.Text, font).Width + At(chip.Folder != null || chip.Live != null ? 66 : 44))));
+            var wide = Math.Max(At(120), Math.Min(At(problem == null ? 230 : 460), fan.Chips.Max(chip => TextRenderer.MeasureText(chip.Text, font).Width + At(chip.Folder != null || chip.Live != null ? 66 : 44))));
             var top = Math.Max(area.Top + At(8), Math.Min(area.Bottom - At(8) - tall, from.Y - tall / 2));
             double reach = Math.Max(1, Math.Max(from.Y - top, top + tall - from.Y));
             var outer = edge;
@@ -233,10 +244,13 @@ class Widget : Form
         frame.Stop();
         path.Clear(); born.Clear(); fans.Clear(); Forget();
         hot = null; closing = leftAt = -1;
-        // Back on the desktop, behind the other windows.
-        SetWindowPos(Handle, new IntPtr(1), 0, 0, 0, 0, 0x213);
+        Layer();
         Draw();
     }
+
+    // At rest: above the other windows, or on the desktop behind them.
+    static bool OnTop { get { return Saved("OnTop") != "0"; } }
+    void Layer() { SetWindowPos(Handle, new IntPtr(OnTop ? -1 : 1), 0, 0, 0, 0, 0x213); }
 
     // Follows the pointer itself, because the see-through parts of the window do not report it.
     void Step()
