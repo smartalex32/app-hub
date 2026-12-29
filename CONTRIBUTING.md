@@ -37,3 +37,4 @@ Node.js 22 or later is all you need.
 | `src/platform.mjs`, `src/service.mjs` | What differs per system, and starting at login |
 | `src/tailscale.mjs` | Addresses for other devices |
 | `public/` | The page itself |
+| `windows/` | The desktop icon for Windows, one C# file |

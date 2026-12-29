@@ -120,6 +120,18 @@ For a variation that should stay, such as a second page or another copy of the p
 
 Everyone and everything that can reach this computer in your Tailscale network can then open the hub and its apps. `./hub tailscale off` ends that.
 
+## Put it on a Windows desktop
+
+A small program shows only the hub's icon on the desktop of a Windows 10 or 11 PC. Point at it and your apps fan out, and lists fan out again. A click opens an app in your browser. The hub can run on this PC or on another computer in your Tailscale network.
+
+Build it on any Windows PC. It uses the compiler that Windows already has, so there is nothing to install:
+
+```bat
+windows\build.cmd https://my-computer.my-network.ts.net
+```
+
+`./hub list` shows the address of your hub. Then start `windows\AppHub.exe`, or copy that one file to another PC. Drag the icon to move it. Right-click it to start it with Windows, change the address or close it.
+
 ## Commands
 
 | Command | |

@@ -3,6 +3,9 @@
 /apps.json.tmp
 /icons/
 /.state/
+/windows/AppHub.exe
+/windows/hub.txt
+/public/AppHub.exe
 
 .DS_Store
 node_modules/

@@ -21,6 +21,9 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+      - run: windows\build.cmd
+        if: runner.os == 'Windows'
+        shell: cmd
       # The real thing: set up, open an app, survive a crash, remove.
       - name: Allow a systemd user session
         if: runner.os == 'Linux'
