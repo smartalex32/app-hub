@@ -11,10 +11,10 @@ const ago = time => {
   const minutes = Math.max(0, Math.floor((Date.now() - time) / 60_000)), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24)
   return days >= 60 ? `${Math.floor(days / 30)} months ago` : days >= 2 ? `${days} days ago` : hours >= 1 ? `${hours} h ago` : minutes >= 1 ? `${minutes} min ago` : 'just now'
 }
-// Apps with a card of their own. The others are variations, inside the details of the app they belong to.
-const mains = () => apps.filter(app => !app.partOf)
-const partsOf = main => apps.filter(app => app.partOf === main.id)
-const othersOf = app => partsOf(app).filter(part => !part.worktree).length + (app.worktrees ?? 0)
+const partsOf = app => apps.filter(part => part.partOf === app.id)
+const countOf = app => partsOf(app).filter(part => !part.worktree).length + (app.worktrees ?? 0)
+const trouble = app => partsOf(app).some(part => part.error || trouble(part))
+const moodOf = app => app.error || (app.list && trouble(app)) ? 'crashed' : app.state
 const DOTS = '<svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor" aria-hidden="true"><path d="M4 8.5L6.5 11 4 13.5 1.5 11zM11 8.5l2.5 2.5-2.5 2.5L8.5 11zM18 8.5l2.5 2.5-2.5 2.5-2.5-2.5z"/></svg>'
 const versionParts = ({ branch, at, changed }, edits = 'edited since') => [branch, at ? ago(at) : 'no commits yet', at && changed && edits].filter(Boolean)
 const RINGS = '<svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="40" stroke-width="2.5" stroke-dasharray="52 10.8"/></svg><svg viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="35.5" stroke-width="1"/></svg>'
@@ -40,15 +40,33 @@ function emblem(app) {
   return box
 }
 
-function makeCard(app) {
-  const state = el('p'), version = el('p', { className: 'version' })
-  const link = el('a', { href: app.list ? `#${app.id}` : address(app), textContent: app.name })
-  const more = el('button', { className: 'more', innerHTML: `<span></span>${DOTS}`, onclick: () => open(app.id) })
-  const text = el('div', {}, el('h2', {}, link), ...(app.note ? [el('p', { className: 'note', textContent: app.note })] : []), state, version)
-  const node = el('article', {}, el('div', { className: 'in' }, emblem(app), text, more))
-  // A list has nothing of its own to open, so its card shows what is inside.
-  if (app.list) { link.role = 'button'; link.onclick = event => { event.preventDefault(); open(app.id) } }
-  else link.onclick = event => {
+// The app or list whose inside is on the screen. Its id is in the address, so the phone's own way back works too.
+const place = () => apps.find(app => app.id === location.hash.slice(1)) ?? null
+
+// What gets a card: at the start every app that is not inside another, and inside an app first the app itself.
+function itemsAt(group) {
+  const item = app => ({ key: app.id, app, note: app.note, inside: app.list || countOf(app) > 0 })
+  if (!group) return apps.filter(app => !app.partOf).map(item)
+  return [
+    ...group.list ? [] : [{ key: `${group.id} itself`, app: group, note: group.note }],
+    ...partsOf(group).filter(part => !part.worktree).map(item),
+    // A worktree has no address until it is opened for the first time.
+    ...(worktrees.get(group.id) ?? []).map(({ folder, version, missing, id }) => ({
+      key: `${group.id} ${folder}`, group, folder, missing, note: version?.subject,
+      app: apps.find(app => app.id === id) ?? { id: group.id, name: version?.branch ?? folder.split(/[\\/]/).pop(), icon: group.icon, state: group.run ? 'asleep' : 'ready', version },
+    })),
+  ]
+}
+
+function makeCard({ app, note, inside, folder, group, missing }) {
+  const state = el('p'), version = el('p', { className: 'version' }), count = el('span', { className: 'count', ariaHidden: 'true' }), card = { state, version, count }
+  const link = missing ? el('span', { textContent: app.name }) : el('a', { href: inside ? `#${app.id}` : app.port ? address(app) : '#', textContent: app.name })
+  const corner = el('div', { className: 'corner' }, count, ...app.port ? [el('button', { className: 'more', ariaLabel: `${app.name} details`, innerHTML: DOTS, onclick: () => open(app.id) })] : [])
+  const text = el('div', {}, el('h2', {}, link), ...(note ? [el('p', { className: 'note', textContent: note })] : []), state, version)
+  const node = el('article', {}, el('div', { className: 'in' }, emblem(app), text, corner))
+  link.onclick = event => {
+    if (inside) { event.preventDefault(); return enter(app.id) }
+    if (!app.port) { event.preventDefault(); return openWorktree(group, folder, card) }
     if (event.metaKey || event.ctrlKey || event.shiftKey) return
     node.classList.add('launch')
     setTimeout(() => node.classList.remove('launch'), 5000)
@@ -59,53 +77,102 @@ function makeCard(app) {
     node.style.transform = `rotateY(${((event.clientX - box.x) / box.width - .5) * 7}deg) rotateX(${(.5 - (event.clientY - box.y) / box.height) * 7}deg)`
   }
   node.onpointerleave = () => { node.style.transform = '' }
-  return { node, state, version, more }
+  return Object.assign(card, { node, link })
 }
 const tilts = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)')
 
 // Cards are updated in place, so rings keep turning and focus stays put.
 function drawCards() {
-  const nodes = mains().map((app, i) => {
-    const key = JSON.stringify([app.name, app.note, app.port, app.icon, app.list])
-    let card = cards.get(app.id)
-    if (card?.key !== key) cards.set(app.id, card = { ...makeCard(app), key })
-    const parts = partsOf(app), others = othersOf(app), broken = parts.some(part => part.error)
-    const bad = app.error && app.state !== 'crashed', mood = bad || (app.list && broken) ? 'crashed' : app.state
-    const says = bad ? app.error : app.list ? `${others} ${others === 1 ? 'app' : 'apps'}` : STATES[app.state]
+  const group = place(), items = itemsAt(group)
+  const nodes = items.map((item, i) => {
+    const { app, inside, missing } = item, inner = !inside ? 0 : app.list ? countOf(app) : countOf(app) + 1
+    const key = JSON.stringify([app.id, app.name, item.note, app.port, app.icon, inside, missing])
+    let card = cards.get(item.key)
+    if (card?.key !== key) cards.set(item.key, card = { ...makeCard(item), key })
+    const mood = missing ? 'asleep' : moodOf(app)
+    const says = missing ? 'The app is not in this worktree yet' : app.error && app.state !== 'crashed' ? app.error : app.list ? `${inner} ${inner === 1 ? 'app' : 'apps'}` : STATES[app.state]
     if (card.mood !== mood + says) {
       card.mood = mood + says
-      card.node.className = `card ${mood}${mood === 'crashed' ? ' bad' : ''}`
+      card.node.className = `card ${mood}${mood === 'crashed' ? ' bad' : ''}${missing ? ' off' : ''}`
       card.state.className = `state ${mood}`
       card.state.replaceChildren(el('i'), el('span', { textContent: says }))
     }
-    const facts = app.version ? versionParts(app.version) : []
+    const facts = app.version ? versionParts(app.version).slice(item.folder ? 1 : 0) : []
     if (card.facts !== facts.join()) {
       card.facts = facts.join()
       card.version.replaceChildren(...facts.map((text, i) => el('span', { textContent: i < facts.length - 1 ? `${text} · ` : text })))
       card.version.hidden = !facts.length
     }
-    const label = `${app.name} details${others && !app.list ? `, ${others} ${others === 1 ? 'variation' : 'variations'}` : ''}`
-    if (card.more.ariaLabel !== label) card.more.ariaLabel = label
-    setText(card.more.firstChild, others && !app.list ? String(others) : '')
-    card.more.classList.toggle('crashed', broken)
+    card.count.hidden = !inside
+    setText(card.count, app.list ? '' : String(inner))
+    card.count.classList.toggle('crashed', inside && trouble(app))
+    if (inside) card.link.ariaLabel = `${app.name}, ${inner} inside`
     card.node.style.setProperty('--i', Math.min(i, 8))
     return card.node
   })
-  for (const id of cards.keys()) if (!apps.some(app => app.id === id)) cards.delete(id)
-  if (!nodes.length) nodes.push(el('p', { className: 'empty' }, 'No apps yet. On the computer that runs the hub, add one with ', el('code', { textContent: './hub add' }), '.'))
+  for (const key of cards.keys()) if (!apps.some(app => key === app.id) && !items.some(item => item.key === key)) cards.delete(key)
+  if (!nodes.length) nodes.push(group ? el('p', { className: 'empty', textContent: 'This list is empty.' }) : el('p', { className: 'empty' }, 'No apps yet. On the computer that runs the hub, add one with ', el('code', { textContent: './hub add' }), '.'))
   const box = $('apps')
   if (nodes.length !== box.children.length || nodes.some((node, i) => node !== box.children[i])) box.replaceChildren(...nodes)
+
+  document.body.classList.toggle('inside', !!group)
+  $('bar').hidden = !group
+  if (group) { setText($('where'), group.name); setText($('back'), apps.find(app => app.id === group.partOf)?.name ?? 'App Hub') }
+}
+
+async function loadWorktrees(app) {
+  if (!app?.worktrees) return worktrees.delete(app?.id)
+  const reply = await fetch(`/api/apps/${app.id}/worktrees`).catch(() => null)
+  if (reply?.ok) worktrees.set(app.id, await reply.json())
+}
+
+function show(from) {
+  drawCards(); drawReactor()
+  const main = document.querySelector('main')
+  main.className = ''
+  void main.offsetWidth // starts the movement again
+  main.className = from
+}
+async function enter(id) {
+  // Usually takes a few hundredths of a second, and then no card has to appear later.
+  if (!worktrees.has(id)) await Promise.race([loadWorktrees(apps.find(app => app.id === id)), new Promise(done => setTimeout(done, 500))])
+  if (location.hash === `#${id}`) return
+  history.replaceState({ ...history.state, y: scrollY }, '')
+  history.pushState({ entered: true }, '', `#${id}`)
+  show('deeper')
+  scrollTo(0, 0)
+  $('where').focus({ preventScroll: true })
+  refresh()
+}
+$('back').onclick = () => {
+  if (history.state?.entered) return history.back()
+  // This address was opened directly, so there is nothing to go back to.
+  const up = place()?.partOf
+  history.replaceState(null, '', up ? `#${up}` : location.pathname)
+  show('back')
+}
+addEventListener('popstate', event => { show('back'); scrollTo(0, event.state?.y ?? 0) })
+
+// The hub gives a worktree an address the first time it is opened.
+async function openWorktree(app, folder, card) {
+  if (card.busy) return
+  const say = text => { card.state.lastChild.textContent = text }
+  card.busy = true
+  say('Opening')
+  const reply = await fetch(`/api/apps/${app.id}/preview?folder=${encodeURIComponent(folder)}`, { method: 'POST', headers: { 'x-app-hub': '1' } }).catch(() => null)
+  if (reply?.ok) location.href = address(await reply.json())
+  else say(await reply?.text() ?? 'The hub is not answering.')
+  card.busy = false
 }
 
 // One piece of the reactor per app, in the same order as the cards.
 function drawReactor() {
   const at = (turn, r) => `${200 + r * Math.sin(turn * 2 * Math.PI)} ${200 - r * Math.cos(turn * 2 * Math.PI)}`
-  const apps = mains(), count = Math.max(apps.length, 1), r = 132, gap = count > 1 ? Math.min(.012, .2 / count) : .012
+  const apps = itemsAt(place()).filter(item => !item.missing).map(item => item.app), count = Math.max(apps.length, 1), r = 132, gap = count > 1 ? Math.min(.012, .2 / count) : .012
   const box = $('segments')
   if (box.childElementCount !== count) box.innerHTML = Array.from({ length: count }, (_, i) => `<path d="M${at(i / count + gap, r)}A${r} ${r} 0 ${1 / count - 2 * gap > .5 ? 1 : 0} 1 ${at((i + 1) / count - gap, r)}"/>`).join('')
-  const mood = app => app.error ? 'crashed' : app.state
-  ;[...box.children].forEach((path, i) => path.setAttribute('class', apps[i] ? mood(apps[i]) : ''))
-  const bad = apps.filter(app => app.error).length, good = apps.length - bad
+  ;[...box.children].forEach((path, i) => path.setAttribute('class', apps[i] ? moodOf(apps[i]) : ''))
+  const bad = apps.filter(app => moodOf(app) === 'crashed').length, good = apps.length - bad
   $('count').className = bad ? 'bad' : ''
   setText($('count').firstChild, String(bad || good))
   setText($('count').lastChild, bad ? (bad === 1 ? 'needs attention' : 'need attention') : good === 1 ? 'app ready' : 'apps ready')
@@ -176,54 +243,14 @@ function drawProblems(problems) {
   $('problems').replaceChildren(...problems.map(text => el('p', { className: 'problem', textContent: text })))
 }
 
-// Variations with a place in apps.json come first, then the worktrees Git knows, the most recently changed on top.
-function drawVariations(app) {
-  const known = worktrees.get(app.id) ?? Array(app.worktrees).fill(null)
-  const rows = [
-    ...partsOf(app).filter(part => !part.worktree).map(part => ({ name: part.name, note: part.note, version: part.version, on: part })),
-    ...known.map(tree => tree ? { name: tree.version?.branch ?? tree.folder.split(/[\\/]/).pop(), version: tree.version, on: apps.find(x => x.id === tree.id), folder: tree.folder, missing: tree.missing } : { name: '' }),
-  ]
-  $('d-variations').hidden = !rows.length && !app.list
-  setText($('v-label'), !app.list ? 'Variations' : rows.length ? 'Apps' : 'This list is empty.')
-  const list = $('v-list')
-  while (list.children.length > rows.length) list.lastChild.remove()
-  rows.forEach(({ name, note, version, on, folder, missing }, i) => {
-    const about = missing ? 'The app is not in this worktree yet' : on?.error || note || (on?.list ? 'List' : version ? [...versionParts(version).slice(1), version.subject].filter(Boolean).join(' · ') : '')
-    const key = JSON.stringify([app.id, name, about, on?.id, on?.port, on?.state, on && othersOf(on), missing])
-    if (list.children[i]?.key === key) return
-    const text = [el('strong', {}, el('i'), el('span', { textContent: name })), el('small', { textContent: about })]
-    const mood = on?.error ? 'crashed' : on?.state ?? 'asleep'
-    const go = on?.list ? el('button', { className: 'go', onclick: () => open(on.id) }, ...text)
-      : on && !missing ? el('a', { className: 'go', href: address(on) }, ...text)
-      : el('button', { className: 'go', disabled: missing || !name, onclick: event => openWorktree(app, folder, event.currentTarget) }, ...text)
-    const row = Object.assign(el('li', { className: mood }, go, ...on ? [el('button', { className: 'more', ariaLabel: `${name} details`, innerHTML: `<span>${othersOf(on) || ''}</span>${DOTS}`, onclick: () => open(on.id) })] : []), { key })
-    if (list.children[i]) list.children[i].replaceWith(row); else list.append(row)
-  })
-}
-
-// The hub gives a worktree an address the first time it is opened.
-async function openWorktree(app, folder, button) {
-  const say = text => { button.lastChild.textContent = text }
-  button.disabled = true
-  say('Opening')
-  const reply = await fetch(`/api/apps/${app.id}/preview?folder=${encodeURIComponent(folder)}`, { method: 'POST', headers: { 'x-app-hub': '1' } }).catch(() => null)
-  if (reply?.ok) location.href = address(await reply.json())
-  else { say(await reply?.text() ?? 'The hub is not answering.'); button.disabled = false }
-}
-
 function drawDetails() {
   const app = apps.find(x => x.id === shown)
   if (!app) return $('details').open && $('details').close()
-  const main = apps.find(x => x.id === app.partOf)
-  $('d-back').hidden = !main
-  if (main) setText($('d-back'), main.name)
   setText($('d-name'), app.name)
-  $('d-state').hidden = $('d-facts').hidden = $('d-buttons').hidden = !!app.list
   $('d-state').className = `state ${app.state}`
   $('d-state').replaceChildren(el('i'), STATES[app.state])
   $('d-error').textContent = app.error ?? ''
   $('d-error').hidden = !app.error
-  drawVariations(app)
   const { version } = app
   const git = !version ? [] : [['Git', versionParts(version, 'uncommitted changes').join(' · ')], ...version.subject ? [['Last commit', version.subject]] : []]
   const since = app.since ? [[app.page ? 'File changed' : 'Started', ago(app.since)]] : []
@@ -239,16 +266,13 @@ async function refresh() {
   try {
     const data = await (await fetch('/api/apps')).json()
     apps = data.apps; system = data.system
+    await loadWorktrees(place())
     drawProblems(data.problems); drawCards(); drawReactor(); drawSystem(); drawDetails(); drawUsage(); loadUsage()
     const app = apps.find(x => x.id === shown)
-    if (!app || app.list) return
+    if (!app) return
     // Read ahead, because a phone only lets a page copy text at the moment of the tap.
     const text = await (await fetch(`/api/apps/${app.id}/report`)).text()
     if (shown === app.id) report = text
-    if (app.worktrees) {
-      worktrees.set(app.id, await (await fetch(`/api/apps/${app.id}/worktrees`)).json())
-      if (shown === app.id) drawVariations(app)
-    }
     if (!app.page) {
       const text = await (await fetch(`/api/apps/${app.id}/log`)).text() || 'Nothing yet.'
       const log = $('d-log'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40
@@ -280,7 +304,7 @@ function open(id) {
   report = null
   $('d-log').textContent = ''
   drawDetails()
-  if (!$('details').open) $('details').showModal()
+  $('details').showModal()
   $('details').scrollTop = 0
   refresh()
 }
@@ -289,11 +313,11 @@ $('details').onclick = async event => {
   if (event.target === $('details')) return $('details').close()
   const what = event.target.closest('[data-do]')?.dataset.do
   if (what === 'close') return $('details').close()
-  if (what === 'back') return open(apps.find(app => app.id === shown).partOf)
   if (what === 'copy') return copyReport()
   if (what) { await fetch(`/api/apps/${shown}/${what}`, { method: 'POST', headers: { 'x-app-hub': '1' } }).catch(() => {}); refresh() }
 }
 
+document.body.classList.toggle('inside', location.hash.length > 1)
 try {
   if (!sessionStorage.booted) {
     sessionStorage.booted = 1

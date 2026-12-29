@@ -90,7 +90,7 @@ To change an app later, use `./hub edit ID` with the same options. It keeps the 
 
 ## Try a branch before you merge it
 
-Coding agents often work in a [Git worktree](https://git-scm.com/docs/git-worktree), a second copy of the project on its own branch. The hub finds these by itself. The number on a card says how many variations an app has. Open the card's details to see them, and choose one to open it.
+Coding agents often work in a [Git worktree](https://git-scm.com/docs/git-worktree), a second copy of the project on its own branch. The hub finds these by itself. A card with a number holds that many versions of the app. Open it to see them as cards of their own, with the app itself first.
 
 A worktree runs the app's own command inside that copy. It gets its own address, so it does not touch what the app saved in your browser. It leaves the hub when the worktree is removed. Install its dependencies first if the app needs any, because the hub does not do that.
 
